@@ -7,9 +7,10 @@ let bad = 0; const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') 
 (async () => {
   const b = await puppeteer.launch({ executablePath: (process.env.CHROME || '/usr/bin/google-chrome'), args: ['--no-sandbox', '--disable-gpu'] }), errs = [];
   async function run(name, hash, fn, before) {
-    const ctx = await b.createBrowserContext(), p = await ctx.newPage(); p.on('pageerror', e => errs.push(name + ': ' + e.message));
+    const ctx = await b.createBrowserContext(), p = await ctx.newPage(); p.on('dialog', d => d.accept()); p.on('pageerror', e => errs.push(name + ': ' + e.message));
     await p.setViewport({ width: 360, height: 740, isMobile: true, hasTouch: true }); await p.emulateTimezone('Asia/Kolkata');
     if (before) await before(ctx, p);
+    if (name === 'terms tick (photo)') await p.evaluateOnNewDocument(() => { let c; Object.defineProperty(window, 'MF_CONFIG', { get: () => c, set: v => { v.OCR = true; c = v; } }); }); // reading times from a photo is off in config.js
     await p.goto(base + '/index.html' + hash, { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => window.MF_APP && MF_APP.state.booting === false && !MF_APP.state.starting); await wait(300);
     p.shot = n => p.screenshot({ path: `${out}/policy-${n}.png` });
     p.tap1 = async (sel, txt) => { await p.evaluate((s, t) => { const e = [...document.querySelectorAll(s)].filter(x => x.getClientRects().length && (!t || x.textContent.includes(t)))[0]; if (!e) throw new Error('missing ' + s + ' ' + (t || '')); e.click(); }, sel, txt); await wait(450); };
@@ -58,6 +59,22 @@ let bad = 0; const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') 
       const y = await p.evaluate(() => document.querySelector('.mrow').getBoundingClientRect().top); check('first mosque in the top 60% of the screen (px)', y < 740 * .6, Math.round(y)); await p.shot('list');
       check('one banner above the list', await p.evaluate(() => { const t = document.getElementById('tbl'); return [...document.querySelectorAll('.eidban,.jzban,.rmban,.pw-ban,.jpromo')].filter(e => e.compareDocumentPosition(t) & 4).length <= 1; }));
     }),
+    ...['terms tick', 'terms tick (photo)'].map(nm => run(nm, '#list', async p => {
+      await p.evaluate(() => MF_APP.go('m-masjid-e-noor')); await wait(900);
+      const F = 'form[data-form=comment]', pend = () => p.evaluate(() => Object.keys(localStorage).some(k => /Tick test/.test(localStorage.getItem(k))));
+      await p.type(F + ' input[name=name]', 'Sam'); await p.type(F + ' textarea', 'Tick test'); await p.tap1(F + ' button');
+      check('no comment without the tick', !(await pend()) && await p.evaluate(() => /tick the box/.test(document.getElementById('toast').textContent))); await p.shot('tick');
+      check('typed text is kept', await p.$eval(F + ' textarea', e => e.value === 'Tick test'));
+      await p.evaluate(() => document.querySelector('[data-act=ocr]').click()); await wait(500); await p.shot('tick-times');
+      if (await p.$('.ocrpick')) { check('timetable photo waits for the tick', await p.$eval('.ocrpick', e => !e.getClientRects().length)); await p.shot('tick-ocr'); }
+      else { await p.tap1('[data-cform=ocr] .btn.g'); check('no times without the tick', !!(await p.$('[data-cform=ocr]'))); await p.shot('tick-times'); }
+      await p.tap1('#ocrbox .agree input'); if (await p.$('.ocrpick')) check('then it opens', await p.$eval('.ocrpick', e => !!e.getClientRects().length));
+      await p.back1();
+      await p.evaluate(() => MF_APP.render()); check('asked only once', !(await p.$('.agree')));
+      await p.type(F + ' input[name=name]', 'Sam'); await p.type(F + ' textarea', 'Tick test'); await p.tap1(F + ' button'); check('comment sent after the tick', await pend());
+      await p.evaluate(() => { localStorage.setItem('mf_terms', 'old'); localStorage.setItem('mf_lang', 'ur'); }); await p.reload({ waitUntil: 'domcontentloaded' }); await wait(1500);
+      check('asked again when the terms change', !!(await p.$('.agree'))); await p.evaluate(() => document.querySelector('.agree').scrollIntoView({ block: 'center' })); await p.shot('tick-ur');
+    })),
     run('android app', '?app=android#list', async (p, ctx) => {
       const n = async () => [await p.evaluate(() => !!window.MF_DON), await p.evaluate(() => [...document.querySelectorAll('button,a')].filter(e => /donat/i.test(e.textContent)).length)];
       await p.evaluate(() => MF_APP.go('m-masjid-e-quba')); await wait(900); check('Android app: no donations on the masjid page', String(await n()) === 'false,0', await n());

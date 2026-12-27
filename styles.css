@@ -2937,3 +2937,7 @@ body:has(.dn-bbar) #toast{bottom:calc(var(--navh, 64px) + 92px + env(safe-area-i
 .f .rp-why label,.f .rp-hide{display:flex;flex-direction:row;align-items:center;gap:12px;min-height:44px;font-size:15px;color:var(--txt);cursor:pointer}
 .f .rp-why input,.f .rp-hide input{flex:none;width:20px;height:20px;margin:0;padding:0;accent-color:var(--green)}
 .rp-img{display:block;max-width:100%;max-height:240px;border-radius:12px;margin:8px 0}
+/* "I agree to the Terms of use" before posting */
+.f label.agree{display:flex;flex-direction:row;align-items:flex-start;gap:12px;padding:10px 0;font-size:14px;line-height:1.45;color:var(--txt);cursor:pointer}
+.f label.agree input{flex:none;width:22px;height:22px;margin:0;padding:0;accent-color:var(--green)}
+.agree a{color:#0d5527;text-decoration:underline}

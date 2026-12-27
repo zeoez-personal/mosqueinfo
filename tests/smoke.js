@@ -28,6 +28,7 @@ const base = process.argv[2], out = process.argv[3];
   await shot('02-mosque-en');
   await p.type('form[data-form="comment"] input[name=name]', 'Test User');
   await p.type('form[data-form="comment"] textarea', 'Is there a women section?');
+  await click('form[data-form="comment"] input[name=terms]');
   await click('form[data-form="comment"] button');
   await new Promise(r => setTimeout(r, 400));
   console.log('comment thanks shown:', await p.$('.notice.ok') !== null);

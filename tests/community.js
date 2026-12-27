@@ -26,6 +26,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await click('[data-act="addphotos"]');
   await upload('input[data-cfile="photos"]:not([capture])', [__dirname + '/fixtures/photo1.jpg', __dirname + '/fixtures/photo2.jpg']);
   console.log('upload button:', await p.$eval('[data-cform="photos"] button:not([type=button])', e => e.textContent));
+  await click('[data-cform="photos"] input[name=terms]');
   await click('[data-cform="photos"] button:not([type=button])'); await wait(500);
   console.log('photos toast:', await toast());
   // visitor: update times from a photo

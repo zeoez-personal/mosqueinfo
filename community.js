@@ -142,7 +142,7 @@
     box.innerHTML = '<p class="hint" style="margin:0 0 10px">' + t('c_photo_ideas') + '</p>' + fileBtns('photos', true) +
       '<div class="thumbs">' + P.urls.map(function (u, i) { return '<span><img src="' + u + '" alt=""><button type="button" data-act="rmphoto" data-i="' + i + '" aria-label="Remove">×</button></span>'; }).join('') + '</div>' +
       '<form class="f" data-cform="photos"><label>' + t('c_caption') + '<input name="caption" maxlength="200"></label><label>' + t('your_name') + ' (' + t('c_optional') + ')<input name="name" maxlength="40" autocomplete="name"></label>' +
-      '<p class="hint" style="margin:0">' + t('c_photo_rule') + '</p><div class="row"><button class="btn"' + (P.files.length ? '' : ' disabled') + '>' + t('c_upload_n', { n: '<bdi>' + P.files.length + '</bdi>' }) + '</button><button type="button" class="btn o" data-act="closemodal">' + t('cancel') + '</button></div>' +
+      '<p class="hint" style="margin:0">' + t('c_photo_rule') + '</p>' + A.agreeBox() + '<div class="row"><button class="btn"' + (P.files.length ? '' : ' disabled') + '>' + t('c_upload_n', { n: '<bdi>' + P.files.length + '</bdi>' }) + '</button><button type="button" class="btn o" data-act="closemodal">' + t('cancel') + '</button></div>' +
       (OCR ? '<button type="button" class="link" data-act="ocr" data-who="visitor" data-id="' + P.id + '">' + IC.ai + ' ' + t('c_is_board') + '</button>' : '') + '</form>';
     if (keep) { box.querySelector('input[name=name]').value = keep.n; box.querySelector('input[name=caption]').value = keep.c; }
   }
@@ -160,7 +160,7 @@
     var box = $('ocrbox'); if (!box || !O) return;
     var m = A.byId(O.id), h = '';
     if (O.step === 'pick') {
-      h = '<div class="ocrhow"><span class="aiic">' + IC.ai + '</span><div>' + t('c_ocr_how') + '</div></div>' + fileBtns('ocr', false) + '<p class="hint">' + t('c_ocr_tips') + '</p>' + '<button type="button" class="btn o wide ocrtype" data-act="ocrtype">' + t('c_type_instead') + '</button>';
+      h = '<div class="ocrhow"><span class="aiic">' + IC.ai + '</span><div>' + t('c_ocr_how') + '</div></div>' + (O.who === 'committee' || A.agreed() ? '' : '<div class="f">' + A.agreeBox() + '</div>') + '<div class="ocrpick"' + (O.who === 'committee' || A.agreed() ? '' : ' hidden') + '>' + fileBtns('ocr', false) + '<p class="hint">' + t('c_ocr_tips') + '</p>' + '<button type="button" class="btn o wide ocrtype" data-act="ocrtype">' + t('c_type_instead') + '</button></div>'; // the photo is sent for reading as soon as it is picked, so the terms come first
     } else if (O.step === 'reading') {
       h = '<img class="ocrimg" src="' + O.url + '" alt=""><div class="jload"><span class="spin"></span>' + t('c_reading') + '</div>';
     } else {
@@ -176,7 +176,7 @@
       });
       h += '</div><label class="fl">' + t('jumuah_3rd') + '<input type="time" name="jumuah_jamat3" value="' + (cur.jumuah.jamat3 || '') + '"></label><p class="hint">' + t('c_chg_hint') + '</p>';
       if (O.who === 'committee') h += '<div class="row"><button class="btn g">' + t('c_fill') + '</button>' + (OCR ? '<button type="button" class="btn o" data-act="ocrretry">' + t('c_retake') + '</button>' : '') + '</div>';
-      else h += '<label class="fl">' + t('your_name') + ' (' + t('c_optional') + ')<input name="name" maxlength="40" autocomplete="name"></label><p class="hint">' + t(O.manual && !O.blob ? 'c_type_rule' : 'c_ocr_rule') + '</p><div class="row"><button class="btn g">' + t('c_send_committee') + '</button>' + (OCR ? '<button type="button" class="btn o" data-act="ocrretry">' + t(O.manual && !O.failed ? 'c_use_photo' : 'c_retake') + '</button>' : '') + '</div>';
+      else h += '<label class="fl">' + t('your_name') + ' (' + t('c_optional') + ')<input name="name" maxlength="40" autocomplete="name"></label><p class="hint">' + t(O.manual && !O.blob ? 'c_type_rule' : 'c_ocr_rule') + '</p>' + (A.agreed() ? '' : '<div class="f">' + A.agreeBox() + '</div>') + '<div class="row"><button class="btn g">' + t('c_send_committee') + '</button>' + (OCR ? '<button type="button" class="btn o" data-act="ocrretry">' + t(O.manual && !O.failed ? 'c_use_photo' : 'c_retake') + '</button>' : '') + '</div>';
       h += '</form>';
     }
     box.innerHTML = h;
@@ -262,6 +262,7 @@
     }
     return false;
   }
+  document.addEventListener('change', function (e) { var p = e.target.name === 'terms' && document.querySelector('#ocrbox .ocrpick'); if (p) p.hidden = !e.target.checked; });
   document.addEventListener('change', async function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-cfile'); if (!k) return;
     var files = [].slice.call(e.target.files || []); e.target.value = '';

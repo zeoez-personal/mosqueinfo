@@ -231,7 +231,7 @@
         row(t('wz_times'), (tn.length ? tn.map(function (k) { return A.pn(k) + ' ' + A.T12(d.times[k].jamat); }).join(', ') : t('wz_none')) + (half.length ? '<small class="wz-warn">' + t('wz_need_both', { p: half.map(function (k) { return A.pn(k); }).join(', ') }) + '</small>' : ''), 'timesq') +
         row(t('wz_facilities'), fy.length ? fy.map(function (k) { return t('f_' + k); }).join(', ') : t('wz_none'), 'fac:' + FAC[0]) +
         row(t('wz_photos'), w.files.length ? String(w.files.length) : t('wz_none'), 'photos') + row(t('wz_phone'), esc(d.phone || '—'), 'phone') +
-        row(t('wz_note'), esc(d.note || '—'), 'note') + row(t('wz_your_name'), esc(d.cname || '—'), 'you') + '</div><p class="hint">' + t(S.super ? 'wz_submit_h_sup' : 'wz_submit_h') + '</p>'; }
+        row(t('wz_note'), esc(d.note || '—'), 'note') + row(t('wz_your_name'), esc(d.cname || '—'), 'you') + '</div><p class="hint">' + t(S.super ? 'wz_submit_h_sup' : 'wz_submit_h') + '</p><div class="f">' + A.agreeBox() + '</div>'; }
     return '<div class="wz"><div class="wz-top"><button type="button" class="iconbtn" data-act="wizback" aria-label="' + esc(t('back')) + '">' + A.icon.back + '</button><div class="wz-bar" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + pct + '%"></i></div><button type="button" class="link" data-act="wizexit">' + t('cancel') + '</button></div>' +
       '<p class="wz-k">' + t('wz_adding', { n: esc(d.name || t('wz_new')) }) + '</p><h1 class="wz-q">' + q + '</h1>' +
       '<form class="wz-form" data-xform="wiz" novalidate data-glat="' + w.p.lat + '" data-glng="' + w.p.lng + '">' + body +

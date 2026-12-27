@@ -24,6 +24,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
  for (let i = 0; i < 5; i++) await click('[data-act="wizfac"][data-v="yes"]');
  await click('[data-act="wizskip"]'); await next(); await next(); await next(); // photos, phone, note, name
  console.log('review:', await p.evaluate(() => document.querySelector('.wz-q').textContent));
+ await next(); console.log('without the tick:', await toast()); await click('.agree input');
  await next(); await wait(900); // send
  console.log('thank you:', await p.evaluate(() => (document.querySelector('.wz-dua') || {}).textContent + ' | ' + (document.querySelector('.wz-done .wz-card p') || {}).textContent));
  await p.screenshot({ path: (process.argv[3] || 'out') + '/ap3-thanks.png' });

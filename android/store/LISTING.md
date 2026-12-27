@@ -40,7 +40,7 @@
     • See facilities such as a women's section, wudu area and parking, where the mosque has added them
 
     HELP YOUR COMMUNITY
-    • Suggest corrected times, or take a photo of the timetable
+    • Suggest corrected times
     • Add a mosque that is missing
     • Share photos and comments. They are checked before they appear, and you can report anything that is wrong
 
@@ -103,7 +103,7 @@ Tick only these as **collected**:
 | Email address | Optional | App functionality, Account management | Sign-in |
 | User IDs | Optional | App functionality, Account management | Account ID |
 | Phone number | Optional | App functionality | Profile, if given; committee requests |
-| Photos | Optional | App functionality | Mosque and timetable photos people send |
+| Photos | Optional | App functionality | Mosque photos people send |
 | Other user-generated content | Optional | App functionality | Comments, reports, suggested times |
 | App interactions | Required | Analytics | Cloudflare page-visit counts |
 | Diagnostics | Required | Analytics | Cloudflare page-speed measurements |

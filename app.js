@@ -883,6 +883,15 @@
     if (d.loading) return '<div class="mload" role="status" aria-label="' + t('loading') + '"><span class="moonld"></span></div>';
     return '<div class="sec">' + (d.events.length ? d.events.map(function (e) { return evRow(e); }).join('') : '<div class="empty">' + t('no_events') + '</div>') + '</div>';
   }
+  // ---- terms: ticked once per phone before anything is posted (Google Play asks for this) ----
+  var TERMS_V = '2026-12-27'; // change it when the posting rules in terms.html change: everyone is then asked again
+  function agreed() { return ls('mf_terms') === TERMS_V; }
+  function agreeBox() { return agreed() ? '' : '<label class="agree"><input type="checkbox" name="terms" value="1"><span>' + t('x_agree_post') + '</span></label>'; }
+  document.addEventListener('change', function (e) { if (e.target.name === 'terms') ls('mf_terms', e.target.checked ? TERMS_V : null); }, true);
+  document.addEventListener('submit', function (e) { // runs before every form's own handler
+    var b = e.target.querySelector && e.target.querySelector('input[name=terms]'); if (!b || b.checked) return;
+    e.preventDefault(); e.stopImmediatePropagation(); toast(t('x_agree_need')); b.focus(); b.closest('.agree').scrollIntoView({ block: 'nearest' });
+  }, true);
   // ---- reporting a comment or photo ----
   // Kept in time_reports as "[comment:<id>] reason: details", so the committee's inbox and the admin console can show and remove it.
   var RP_WHY = { abuse: 'Abusive or hateful', person: 'Shows or names someone without permission', spam: 'Spam or advertising', false: 'False or misleading', other: 'Other' };
@@ -906,7 +915,7 @@
   function talkTab(m, d) {
     var h = '<div class="sec"><div class="notice warn">' + t('talk_rule') + '</div>';
     if (S.justPosted) { h += '<div class="notice ok">' + t('talk_thanks') + '</div>'; S.justPosted = false; }
-    h += '<form class="f" data-form="comment"><label>' + t('your_name') + '<input name="name" required maxlength="40" autocomplete="name"></label><label>' + t('comment') + '<textarea name="body" rows="3" required maxlength="500"></textarea></label><button class="btn">' + t('submit_approval') + '</button></form>';
+    h += '<form class="f" data-form="comment"><label>' + t('your_name') + '<input name="name" required maxlength="40" autocomplete="name"></label><label>' + t('comment') + '<textarea name="body" rows="3" required maxlength="500"></textarea></label>' + agreeBox() + '<button class="btn">' + t('submit_approval') + '</button></form>';
     h += '<h3 class="h3">' + t('discussion') + '</h3>';
     if (d.loading) h += '<div class="mload" role="status" aria-label="' + t('loading') + '"><span class="moonld"></span></div>';
     else { var cs = visible(d.comments); h += (cs.length ? cs.map(function (c) { return cmRow(c, true); }).join('') : '<div class="empty">' + t('no_comments') + '</div>') + hiddenNote(d.comments); }
@@ -1320,7 +1329,7 @@
     try { var m = await API.getMosque(id); if (!m) return; S.my = S.my.filter(function (x) { return x.id !== id; }).concat([m]); S.amid = id; S.atab = tab && (tab !== 'donate' || window.MF_DON) ? tab : 'times'; S.adata = null; if (replace) { history.replaceState(null, '', '#admin'); applyRoute(); } else go('admin'); }
     catch (e) { toast(esc(e.message || t('err_generic'))); }
   }
-  window.MF_APP = { visible: visible, hiddenNote: hiddenNote, warmLoc: warmLoc, afterLogin: function () { var r = S.afterLogin; S.afterLogin = null; if (r && S.user) openAdmin(r.id, r.tab, true); }, byCode: byCode, timeGuessWarm: timeGuessWarm, openAdmin: openAdmin, reload: async function () { try { await loadList(); if (S.user) await refreshMine(); } catch (e) {} render(); }, base: base, bySlug: bySlug, loadQR: function () { return loadQR(); }, ensureMap: function () { return ensureMap(); }, P: P, T12: T12, fdate: fdate, kmTxt: kmTxt, dist: dist, dirUrl: dirUrl, pn: pn, icon: ICON, toMin: toMin, locate: function (f) { locate(f); }, reloadSuper: function () { if (window.MF_ACC) window.MF_ACC.loadSuper(); }, state: S, t: t, esc: esc, L: L, toast: toast, byId: byId, go: function (h) { go(h); }, ago: function (ts) { return agoShort(ts); }, renderMapUI: function () { renderMapUI(); }, wide: function () { return wide.matches; },
+  window.MF_APP = { agreed: agreed, agreeBox: agreeBox, visible: visible, hiddenNote: hiddenNote, warmLoc: warmLoc, afterLogin: function () { var r = S.afterLogin; S.afterLogin = null; if (r && S.user) openAdmin(r.id, r.tab, true); }, byCode: byCode, timeGuessWarm: timeGuessWarm, openAdmin: openAdmin, reload: async function () { try { await loadList(); if (S.user) await refreshMine(); } catch (e) {} render(); }, base: base, bySlug: bySlug, loadQR: function () { return loadQR(); }, ensureMap: function () { return ensureMap(); }, P: P, T12: T12, fdate: fdate, kmTxt: kmTxt, dist: dist, dirUrl: dirUrl, pn: pn, icon: ICON, toMin: toMin, locate: function (f) { locate(f); }, reloadSuper: function () { if (window.MF_ACC) window.MF_ACC.loadSuper(); }, state: S, t: t, esc: esc, L: L, toast: toast, byId: byId, go: function (h) { go(h); }, ago: function (ts) { return agoShort(ts); }, renderMapUI: function () { renderMapUI(); }, wide: function () { return wide.matches; },
     modal: function (h) { modal(h); }, closeModal: function () { closeModal(); }, render: function () { render(); },
     reloadAdmin: function () { return loadAdmin(); }, refreshMine: function () { return refreshMine(); },
     reloadList: async function () { await loadList(); render(); },

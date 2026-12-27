@@ -65,9 +65,9 @@
 
   /* ---------------- mosque page parts ---------------- */
   function strip(m, d) {
-    var ph = (d && d.photos) || [];
-    return '<div class="pstrip">' + ph.slice(0, 8).map(function (p) { return '<button type="button" class="pth" data-act="photo" data-u="' + esc(p.url) + '" data-c="' + esc(p.caption || '') + '"><img src="' + esc(p.url) + '" alt="' + esc(p.caption || t('c_photo')) + '" loading="lazy"></button>'; }).join('') +
-      '<button type="button" class="pth add" data-act="addphotos" data-id="' + m.id + '">' + IC.cam + '<span>' + t(ph.length ? 'c_add_photos' : 'c_first_photo') + '</span></button></div>';
+    var ph = A.visible(d && d.photos);
+    return '<div class="pstrip">' + ph.slice(0, 8).map(function (p) { return '<button type="button" class="pth" data-act="photo" data-id="' + esc(p.id) + '" data-name="' + esc(p.name || '') + '" data-u="' + esc(p.url) + '" data-c="' + esc(p.caption || '') + '"><img src="' + esc(p.url) + '" alt="' + esc(p.caption || t('c_photo')) + '" loading="lazy"></button>'; }).join('') +
+      '<button type="button" class="pth add" data-act="addphotos" data-id="' + m.id + '">' + IC.cam + '<span>' + t(ph.length ? 'c_add_photos' : 'c_first_photo') + '</span></button></div>' + A.hiddenNote(d && d.photos);
   }
   function facList(m) {
     var h = '<div class="facl">';
@@ -247,7 +247,7 @@
       case 'ocr': openOcr(id || (P && P.id), b.getAttribute('data-who') || 'visitor', !OCR || b.getAttribute('data-manual') === '1'); return true;
       case 'ocrtype': if (O) { O.manual = true; O.step = 'result'; O.res = null; O.err = null; O.blob = null; drawOcr(); } return true;
       case 'ocrretry': O.step = 'pick'; O.res = null; O.manual = false; O.failed = false; O.blob = null; drawOcr(); return true;
-      case 'photo': A.modal('<div class="lb"><img src="' + esc(b.getAttribute('data-u')) + '" alt=""><p dir="auto">' + esc(b.getAttribute('data-c') || '') + '</p><button type="button" class="btn o" data-act="closemodal">' + t('c_close') + '</button></div>'); return true;
+      case 'photo': A.modal('<div class="lb"><img src="' + esc(b.getAttribute('data-u')) + '" alt=""><p dir="auto">' + esc(b.getAttribute('data-c') || '') + '</p><button type="button" class="btn o" data-act="closemodal">' + t('c_close') + '</button>' + (id ? '<button type="button" class="link rp-ph" data-act="rpitem" data-kind="photo" data-id="' + esc(id) + '" data-name="' + esc(b.getAttribute('data-name') || '') + '">' + t('rp_photo') + '</button>' : '') + '</div>'); return true;
       case 'sgaccept': case 'sgreject': case 'sgedit': {
         var sid = b.getAttribute('data-s'), s = (S.adata.suggestions || []).filter(function (x) { return x.id === sid; })[0], m = A.byId(S.amid);
         if (!s || !m) return true;

@@ -610,6 +610,10 @@
     MAP.setJourney(null); S.mode = null; S.sheet = null;
     MAP.setMosques(S.list); render();
   }
+  function back() { // the phone's back button: close the open picker first, then the planner
+    if (J.picking && (J.view === 'trip' || (J.to && J.routes.length))) { J.picking = null; render(); return; }
+    exit();
+  }
   async function setPicked(i) {
     var which = J.picking, v;
     try {
@@ -672,6 +676,6 @@
   });
   document.addEventListener('keydown', function (e) { if (e.target.id === 'jq' && e.key === 'Enter' && J.sugg.length) { e.preventDefault(); setPicked('0'); } });
 
-  window.MF_JOURNEY = { openTrip: openTrip, hasTrip: function () { return !!J.trip; }, refresh: function () { if (J.trip && J.view === 'trip') { tripDraw(); render(); return; } analyse(); draw(false); render(); }, act: act, sheetHtml: sheetHtml, renderTop: renderTop, onMark: onMark, onRoute: onRoute, open: open, exit: exit, state: J,
+  window.MF_JOURNEY = { openTrip: openTrip, hasTrip: function () { return !!J.trip; }, refresh: function () { if (J.trip && J.view === 'trip') { tripDraw(); render(); return; } analyse(); draw(false); render(); }, act: act, sheetHtml: sheetHtml, renderTop: renderTop, onMark: onMark, onRoute: onRoute, open: open, exit: exit, back: back, state: J,
     _test: { period: period, bounds: bounds, zoned: zoned, loadAdhan: loadAdhan } };
 })();

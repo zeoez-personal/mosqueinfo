@@ -18,6 +18,11 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   await p.evaluate(()=>document.querySelector('#mform .btn:not(.o):not(.ro)').click()); await wait(500);
   console.log('save:', await p.evaluate(()=>window.__calls.filter(c=>c.startsWith('update mosques')).join(';').slice(0,200)));
   await p.evaluate(()=>document.querySelector('[data-nav="approvals"]').click()); await wait(400);
+  const reps=()=>p.evaluate(()=>[...document.querySelectorAll('.item')].filter(e=>/Reported/.test(e.textContent)).length);
+  const r0=await reps(); await p.evaluate(()=>document.querySelector('[data-rm][data-kind="comment"]').click()); await wait(500); const r1=await reps();
+  await p.evaluate(()=>document.querySelector('[data-rep][data-kind="photo"]:not([data-rm])').click()); await wait(500);
+  console.log('reports:', r0, '->', r1, '->', await reps(), '|', await p.evaluate(()=>window.__calls.filter(c=>/^(delete comments|update time_reports|update photos)/.test(c)).join(' ; ')));
+  if (r0!==2||r1!==1||await reps()!==0) { console.log('FAIL reports'); process.exitCode=1; }
   await p.evaluate(()=>document.querySelector('[data-rqok]').click()); await wait(600);
   console.log('approve req:', await p.evaluate(()=>window.__calls.filter(c=>c.includes('committee_requests')||c.includes('mosque_admins')).join(' ; ').slice(0,400)));
  }

@@ -74,35 +74,22 @@
   async function afterAdminChange(msg) { await A.refreshMine(); await A.reloadList(); A.toast(msg); A.render(); }
 
   /* ---------------- Privacy and terms ---------------- */
-  function who() { return esc(C.OPERATOR_NAME || 'the Mosque Info team'); }
-  function mail() { return C.CONTACT_EMAIL ? '<a href="mailto:' + esc(C.CONTACT_EMAIL) + '">' + esc(C.CONTACT_EMAIL) + '</a>' : 'the contact email shown in the app'; }
-  var UPDATED = '8 November 2026';
+  // The text lives in privacy.html and terms.html (also public pages at /privacy and /terms); the app shows the same copy.
+  var LEGAL = {};
   function legal(kind) {
-    var h = '<div class="hhead"><div><button type="button" class="link back" data-act="xback">‹ ' + t('back') + '</button><h1>' + t(kind === 'privacy' ? 'x_privacy' : 'x_terms') + '</h1><div class="sub">Last updated ' + UPDATED + '</div></div></div><div class="legal" dir="ltr" lang="en">';
-    if (S.lang === 'ur') h += '<p class="notice">' + t('x_legal_en') + '</p>';
-    if (kind === 'privacy') h += [
-      ['Who we are', '<p>Mosque Info is run by ' + who() + '. It lists mosques with their azan and jamat times. Contact: ' + mail() + '.</p>'],
-      ['Using the app without an account', '<p>You can see times, the map, Eid times and plan journeys without signing in. If you allow it, your phone\'s location is used <b>on your phone</b> to show the nearest mosques and plan journeys; we do not store your location on our servers. Map, search and route requests go to Google Maps.</p>'],
-      ['When you sign in', '<ul><li>Your email address, and your name if you sign in with Google.</li><li>The mosques you follow, your reminder choices and your prayer settings.</li><li>A notification token for your phone, if you turn notifications on.</li><li>During a journey you start, the stops and planned leaving times, so we can send a "back on the road" reminder. They are cleared when the trip ends.</li></ul>'],
-      ['Things you send us', '<ul><li><b>Comments</b>: the name you type and your message. Shown publicly only after the mosque committee approves them.</li><li><b>Reviews</b>: stars, yes/no answers and optional text. Stars and answers count straight away; text and photos appear after approval.</li><li><b>Photos</b>: shown after approval. Please avoid photos in which people can be recognised.</li><li><b>Timetable photos</b>: sent to Google\'s Gemini AI to read the times, then to the committee to check. We keep the network address of these requests for up to 30 days to stop abuse.</li><li><b>Committee requests</b>: name, email, mobile number, role and mosque. Seen only by the Mosque Info team; your mobile number is never shown publicly.</li></ul>'],
-      ['Who handles the data for us', '<p>Supabase (database, sign-in and photo storage), Google (Maps, Google sign-in, Gemini AI, Firebase notifications) and our web host. They process data only to run the service. We do not sell your data or show advertising.</p>'],
-      ['Your choices', '<ul><li>Unfollow a mosque or turn notifications off at any time in Account.</li><li><b>Delete your account</b> in Account: it removes your sign-in, follows, reminders and settings straight away.</li><li>To correct or remove something you posted, or for any other request about your data, write to ' + mail() + '.</li></ul>'],
-      ['Age', '<p>Signing in is for people aged 18 and over. Anyone can view times without signing in.</p>'],
-      ['Changes', '<p>If we change this policy we will update the date above, and tell signed-in users in the app if the change is important.</p>']
-    ].map(sec).join('');
-    else h += [
-      ['About these terms', '<p>Mosque Info is run by ' + who() + '. By using it you agree to these terms. Contact: ' + mail() + '.</p>'],
-      ['Prayer times', '<p>Times are entered by mosque committees and suggested by visitors. Times calculated by the app (for example along a journey, or for mosques not yet registered) are estimates. Times can change at short notice, so please confirm at the mosque. We are not responsible for a missed jamat or any loss caused by wrong or late information.</p>'],
-      ['Your account', '<p>Use your own email and keep access to it safe. You are responsible for what is done from your account.</p>'],
-      ['Mosque committees', '<p>Committee access is given only after we check a request. By asking for it you confirm you are authorised by the mosque, and you agree to keep the times and details correct and up to date, to moderate comments fairly, and not to misuse the platform or visitors\' information. We may remove access if this undertaking is broken.</p>'],
-      ['What you may post', '<ul><li>Be respectful. No abuse, hate, sectarian or political attacks, or threats.</li><li>No advertising, spam, or collecting money in the app.</li><li>No personal details of other people, and no photos in which people can be recognised without their permission.</li><li>Post only what is true to the best of your knowledge.</li></ul><p>Committees approve comments, photos and review text for their mosque. We may remove any content or account that breaks these rules.</p>'],
-      ['Your content', '<p>You keep ownership of what you post. You allow Mosque Info to show it in the app and in share links for as long as it is listed.</p>'],
-      ['The service', '<p>The app is provided free and as it is. We may change or stop features. Links to Google Maps and WhatsApp are governed by those services\' own terms.</p>'],
-      ['Law', '<p>These terms are governed by the laws of India. Courts in Bengaluru, Karnataka have jurisdiction.</p>']
-    ].map(sec).join('');
-    return h + '</div>';
+    var d = LEGAL[kind];
+    if (!d || d.err) {
+      if (!d) LEGAL[kind] = d = { wait: true };
+      if (d.err) LEGAL[kind] = null; // tried again next time the page is opened
+      else fetch(kind + '.html').then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }).then(function (x) {
+        var p = new DOMParser().parseFromString(x, 'text/html'); LEGAL[kind] = { h: p.getElementById('legal').innerHTML, sub: p.querySelector('.sub').textContent };
+      }).catch(function () { LEGAL[kind] = { err: true }; }).then(function () { if (S.view === kind) A.render(); });
+    }
+    var h = '<div class="hhead"><div><button type="button" class="link back" data-act="xback">‹ ' + t('back') + '</button><h1>' + t(kind === 'privacy' ? 'x_privacy' : 'x_terms') + '</h1>' + (d.sub ? '<div class="sub">' + esc(d.sub) + '</div>' : '') + '</div></div>';
+    if (d.err) return h + '<div class="empty">' + t('err_generic') + '</div>';
+    if (!d.h) return h + '<div class="mload" role="status" aria-label="' + t('loading') + '"><span class="moonld"></span></div>';
+    return h + '<div class="legal" dir="ltr" lang="en">' + (S.lang === 'ur' ? '<p class="notice">' + t('x_legal_en') + '</p>' : '') + d.h + '</div>';
   }
-  function sec(x) { return '<h3 class="h3">' + x[0] + '</h3>' + x[1]; }
   function footer(signedIn) {
     return '<div class="lfoot"><a href="#privacy">' + t('x_privacy') + '</a> · <a href="#terms">' + t('x_terms') + '</a>' + (signedIn ? ' · <button type="button" class="link r" data-act="xdelete">' + t('x_delete') + '</button>' : '') + '</div>' + '<div class="ldev"><span>' + t('au_dev') + '</span><img src="icons/zeoez.svg" alt="zeoez"></div>';
   }

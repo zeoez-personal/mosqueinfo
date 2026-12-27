@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var C = window.MF_CONFIG || {};
-  var impl = null, el = null, cb = {}, ready = null, list = [], selId = null, lang = (function () { try { return localStorage.getItem('mf_lang') === 'ur' ? 'ur' : 'en'; } catch (e) { return 'en'; } })(), every = [], me = null, bottomPad = 0, jdata = null;
+  var impl = null, el = null, cb = {}, ready = null, list = [], selId = null, lang = (function () { try { return localStorage.getItem('mf_lang') === 'ur' ? 'ur' : 'en'; } catch (e) { return 'en'; } })(), every = [], me = null, bottomPad = 0, jdata = null, start = null;
   // first view: mosques within ~30 km of the city centre (not the whole country)
   function local(l) { var c = C.CITY_CENTER; if (!c) return l; var n = l.filter(function (m) { return Math.abs(m.lat - c.lat) < 0.07 && Math.abs(m.lng - c.lng) < 0.07; }); return n.length ? n : l; }
   function nameOf(m) { return (m.name && (m.name[lang] || m.name.en)) || ''; }
@@ -15,7 +15,7 @@
       el = container; cb = callbacks || {};
       ready = (C.GOOGLE_MAPS_KEY ? loadGoogle().then(function () { impl = G; }) : Promise.resolve().then(function () { impl = Demo; }))
         .catch(function (e) { console.warn('Google Maps unavailable, using demo map:', e); impl = Demo; })
-        .then(function () { impl.init(); impl.setMosques(list); if (selId) impl.select(selId, false); if (me) impl.showUser(me.lat, me.lng, true); if (jdata) impl.setJourney(jdata); });
+        .then(function () { impl.init(); if (start && !selId && !jdata) impl.fitted = true; impl.setMosques(list); if (start && !selId && !jdata) impl.startAt(start); if (selId) impl.select(selId, false); if (me) impl.showUser(me.lat, me.lng, true); if (jdata) impl.setJourney(jdata); });
       return ready;
     },
     setMosques: function (l) { list = l || []; if (impl) impl.setMosques(list); },
@@ -25,6 +25,8 @@
     // Google draws its map labels and place names in the language it was loaded with, so a switch after it has loaded needs a fresh page
     setLang: function (l) { var was = lang; lang = l; if (was !== l && window.google && window.google.maps && C.GOOGLE_MAPS_KEY) { setTimeout(function () { location.reload(); }, 150); return; } if (impl) impl.setMosques(list); },
     showUser: function (lat, lng, noPan) { me = { lat: lat, lng: lng }; if (impl) impl.showUser(lat, lng, noPan); },
+    // open the map around the person instead of the city centre
+    startAt: function (lat, lng) { start = { lat: lat, lng: lng }; if (impl) impl.startAt(start); },
     visible: function (l) { return impl ? impl.visible(l) : l; },
     fit: function (l) { if (impl && l.length) impl.fit(l); },
     isOurs: function (p) { return ours(p); },
@@ -182,6 +184,7 @@
       G.meMk.setPosition({ lat: lat, lng: lng });
       if (!noPan) { G.moving = true; G.map.panTo({ lat: lat, lng: lng }); if (G.map.getZoom() < 15) G.map.setZoom(15); setTimeout(function () { G.moving = false; }, 800); }
     },
+    startAt: function (p) { G.fitted = true; G.moving = true; G.map.setZoom(14); G.map.setCenter(p); setTimeout(function () { G.moving = false; }, 800); },
     visible: function (l) { var b = G.map.getBounds(); return b ? l.filter(function (m) { return b.contains({ lat: m.lat, lng: m.lng }); }) : l; },
     fit: function (l) {
       if (l.length === 1) { G.map.setZoom(16); G.map.panTo({ lat: l[0].lat, lng: l[0].lng }); if (bottomPad) G.map.panBy(0, bottomPad / 2); return; }
@@ -317,6 +320,7 @@
       mk('circle', { r: 16, fill: 'rgba(26,115,232,.18)' }, g); mk('circle', { r: 7, fill: '#1a73e8', stroke: '#fff', 'stroke-width': 3 }, g);
       if (!noPan) Demo.focus(lat, lng); else Demo.apply();
     },
+    startAt: function (p) { if (Demo.B) { Demo.fitted = true; Demo.focus(p.lat, p.lng); } },
     visible: function (l) {
       if (!Demo.B) return l; var v = Demo.view();
       return l.filter(function (m) { var p = Demo.proj(m.lat, m.lng); return p.x >= v.x1 && p.x <= v.x2 && p.y >= v.y1 && p.y <= v.y2; });

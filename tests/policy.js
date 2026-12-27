@@ -1,0 +1,65 @@
+require('fs').mkdirSync(process.argv[3] || 'out', { recursive: true });
+// Policy pages, reporting comments/photos, the phone's back button on the map, list order and where the map opens (demo mode).
+// Usage: node policy.js <baseUrl> <outDir>
+const puppeteer = require('puppeteer-core');
+const base = process.argv[2], out = process.argv[3] || 'out', wait = ms => new Promise(r => setTimeout(r, ms));
+let bad = 0; const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x == null ? '' : ': ' + (typeof x === 'string' ? x : JSON.stringify(x)))); if (!ok) bad++; };
+(async () => {
+  const b = await puppeteer.launch({ executablePath: (process.env.CHROME || '/usr/bin/google-chrome'), args: ['--no-sandbox', '--disable-gpu'] }), errs = [];
+  async function run(name, hash, fn, before) {
+    const ctx = await b.createBrowserContext(), p = await ctx.newPage(); p.on('pageerror', e => errs.push(name + ': ' + e.message));
+    await p.setViewport({ width: 360, height: 740, isMobile: true, hasTouch: true }); await p.emulateTimezone('Asia/Kolkata');
+    if (before) await before(ctx, p);
+    await p.goto(base + '/index.html' + hash, { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => window.MF_APP && MF_APP.state.booting === false && !MF_APP.state.starting); await wait(300);
+    p.shot = n => p.screenshot({ path: `${out}/policy-${n}.png` });
+    p.tap1 = async (sel, txt) => { await p.evaluate((s, t) => { const e = [...document.querySelectorAll(s)].filter(x => x.getClientRects().length && (!t || x.textContent.includes(t)))[0]; if (!e) throw new Error('missing ' + s + ' ' + (t || '')); e.click(); }, sel, txt); await wait(450); };
+    p.back1 = async () => { await p.evaluate(() => { history.back(); }); await wait(450); };
+    p.mode = () => p.evaluate(() => location.hash + '|' + MF_APP.state.view + '|' + (MF_APP.state.mode || '-'));
+    try { await fn(p, ctx); } catch (e) { check(name, false, e.message); } await ctx.close();
+  }
+  await Promise.all([
+    run('pages', '#privacy', async p => {
+      await wait(400);
+      check('privacy in the app covers donations', await p.evaluate(() => /UPI reference/.test(document.querySelector('.legal').textContent))); await p.shot('privacy');
+      await p.evaluate(() => MF_APP.go('terms')); await wait(500); check('terms in the app', await p.evaluate(() => /Donations/.test(document.querySelector('.legal').textContent)));
+      for (const f of ['privacy', 'terms', 'delete-account']) { await p.goto(base + '/' + f + '.html', { waitUntil: 'domcontentloaded' }); check('page ' + f, await p.evaluate(() => document.querySelectorAll('#legal h3').length > 4 && document.documentElement.scrollWidth <= innerWidth)); await p.shot('page-' + f); }
+    }),
+    run('comment', '#m-x', async p => {
+      await p.evaluate(() => MF_APP.go('m-' + MF_APP.state.list.find(m => m.id === 'm1').slug)); await wait(900);
+      const n = await p.$$eval('.cm', l => l.length); await p.tap1('.cm-rp'); await p.shot('report');
+      await p.tap1('input[value=abuse]'); await p.tap1('input[name=hide]'); await p.type('#mbox textarea', 'Bad words'); await p.tap1('#mbox button', 'Send');
+      const left = await p.$$eval('.cm', l => l.length); check('reported comment is hidden here', left < n, n + ' -> ' + left);
+      check('kept in the masjid reports', await p.evaluate(async () => { MF_API.signIn && 1; return Object.keys(localStorage).some(k => /\[comment:[\w-]+\] Abusive or hateful: Bad words/.test(localStorage.getItem(k))); }));
+      check('still on the masjid page', (await p.mode()).includes('|mosque|'), await p.mode());
+      await p.tap1('[data-act=rpshow]'); check('show again', (await p.$$eval('.cm', l => l.length)) === n);
+      const ph = await p.$$eval('.pth:not(.add)', l => l.length); await p.tap1('.pth:not(.add)'); await p.tap1('.rp-ph'); await p.tap1('input[value=person]'); await p.tap1('#mbox button', 'Send');
+      check('reported photo is hidden here', (await p.$$eval('.pth:not(.add)', l => l.length)) === ph - 1);
+    }),
+    run('back: journey', '#map', async p => {
+      const len = await p.evaluate(() => history.length); await p.tap1('#jbtn'); check('journey open', (await p.mode()).endsWith('|journey'), await p.mode());
+      await p.back1(); check('back closes the journey', (await p.mode()) === '#map|home|-', await p.mode());
+      await p.tap1('#jbtn'); await p.evaluate(() => MF_JOURNEY.act('jexit', { getAttribute() {} })); await wait(500); check('closing with the button drops the extra step', await p.evaluate(() => !history.state) && (await p.mode()) === '#map|home|-', await p.mode());
+    }),
+    run('back: search', '#map', async p => {
+      await p.type('#mq', 'masjid'); await p.keyboard.press('Enter'); await wait(600); check('results open', (await p.mode()).endsWith('|results'), await p.mode());
+      await p.tap1('.res'); check('masjid page', (await p.mode()).includes('|mosque|'), await p.mode());
+      await p.back1(); check('back to the results', (await p.mode()) === '#map|home|results', await p.mode());
+      await p.back1(); check('back closes the results', (await p.mode()) === '#map|home|-', await p.mode());
+      await p.tap1('.mchip[data-v=parking]'); await p.tap1('#mback'); await wait(300); await p.tap1('.mchip[data-v=parking]'); check('filter reopened', (await p.mode()).endsWith('|results')); await p.back1(); check('back closes the filter', (await p.mode()) === '#map|home|-', await p.mode());
+      await p.tap1('#jbtn'); await p.evaluate(() => MF_APP.go('list')); await wait(400); check('leaving by a tab', (await p.mode()).startsWith('#list|home'), await p.mode());
+    }),
+    run('back: form over results', '#map', async p => {
+      await p.type('#mq', 'masjid'); await p.keyboard.press('Enter'); await wait(500); await p.evaluate(() => { MF_APP.modal('<p>x</p>'); MF_APP.renderMapUI(); }); await wait(200);
+      await p.back1(); check('back closes only the form', await p.evaluate(() => !document.querySelector('#modal.on')) && (await p.mode()).endsWith('|results'), await p.mode()); await p.back1(); check('then the results', (await p.mode()) === '#map|home|-', await p.mode());
+    }),
+    run('list', '#list', async p => {
+      const y = await p.evaluate(() => document.querySelector('.mrow').getBoundingClientRect().top); check('first mosque in the top 60% of the screen (px)', y < 740 * .6, Math.round(y)); await p.shot('list');
+      check('one banner above the list', await p.evaluate(() => { const t = document.getElementById('tbl'); return [...document.querySelectorAll('.eidban,.jzban,.rmban,.pw-ban,.jpromo')].filter(e => e.compareDocumentPosition(t) & 4).length <= 1; }));
+    }),
+    run('map start', '', async (p) => {
+      await wait(900); const c = await p.evaluate(() => { const r = document.querySelector('[data-me]').getBoundingClientRect(), m = document.getElementById('map').getBoundingClientRect(); return [Math.round(r.x + r.width / 2 - m.x - m.width / 2), Math.round(r.y + r.height / 2 - m.y - m.height / 2)]; });
+      check('map opens on the person (px from centre)', Math.abs(c[0]) < 40 && Math.abs(c[1]) < 40, c); await p.shot('mapstart');
+    }, async (ctx, p) => { await ctx.overridePermissions(base, ['geolocation']); await p.setGeolocation({ latitude: 12.852, longitude: 77.668, accuracy: 20 }); })
+  ]);
+  console.log('ERRORS:', errs.length ? errs : 'none'); await b.close(); process.exit(bad || errs.length ? 1 : 0);
+})().catch(e => { console.error('TEST FAILED', e); process.exit(1); });

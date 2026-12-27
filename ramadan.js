@@ -56,10 +56,10 @@
   }
   function mosqueBlocks(m) { return janazahCards(m) + ramadanCard(m); }
   function homeBanners() {
-    var h = '', jz = jzToday();
-    if (jz.length) h += '<button type="button" class="jzban" data-act="jzopen"><span class="jzi">۞</span><span><b>' + (jz.length === 1 ? t('jz_banner1') : t('jz_banner', { n: '<bdi>' + jz.length + '</bdi>' })) + '</b><span class="sub">' + jz.slice(0, 2).map(function (x) { return esc(L(x.m.name)) + ' · ' + jzWhen(x.j); }).join(' · ') + '</span></span></button>';
+    var h = [], jz = jzToday();
+    if (jz.length) h.push('<button type="button" class="jzban" data-act="jzopen"><span class="jzi">۞</span><span><b>' + (jz.length === 1 ? t('jz_banner1') : t('jz_banner', { n: '<bdi>' + jz.length + '</bdi>' })) + '</b><span class="sub">' + jz.slice(0, 2).map(function (x) { return esc(L(x.m.name)) + ' · ' + jzWhen(x.j); }).join(' · ') + '</span></span></button>');
     var s = season();
-    if (s && S.list.some(hasPlan)) h += '<button type="button" class="rmban" data-act="rmopen"><span class="rmmoon">☪</span><span><b>' + (s === 'on' ? (ramDay() ? t('rm_banner_on', { n: '<bdi>' + ramDay() + '</bdi>' }) : t('rm_mubarak')) : t('rm_banner_soon')) + '</b><span class="sub">' + t('rm_banner_b') + '</span></span></button>';
+    if (s && S.list.some(hasPlan)) h.push('<button type="button" class="rmban" data-act="rmopen"><span class="rmmoon">☪</span><span><b>' + (s === 'on' ? (ramDay() ? t('rm_banner_on', { n: '<bdi>' + ramDay() + '</bdi>' }) : t('rm_mubarak')) : t('rm_banner_soon')) + '</b><span class="sub">' + t('rm_banner_b') + '</span></span></button>');
     return h;
   }
   function tvRow(m) { var r = m && m.ramadan; return season() === 'on' && r && r.taraweeh ? r : null; }

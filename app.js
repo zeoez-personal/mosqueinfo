@@ -383,6 +383,24 @@
     renderTip();
     renderArea(); renderSheet(); renderLayers(); renderSug();
     if (window.MF_JOURNEY) window.MF_JOURNEY.renderTop();
+    clearTimeout(markT); markT = setTimeout(markBack, 0);
+  }
+  /* The phone's back button closes what is open on the map (journey, search results, a place) instead of leaving the app:
+     while something is open there is one extra history entry, marked mfsheet, on the same address. */
+  var markT = 0, markHash = null, markSkip = false;
+  function onSheet() { return !!S.mode && (S.mapOn || (wide.matches && S.mode === 'journey')); }
+  function markBack() {
+    if (markSkip || S.starting || $('modal').classList.contains('on')) return;
+    var on = onSheet(), mark = !!(history.state && history.state.mfsheet);
+    try {
+      if (on && !mark) { markHash = location.hash; history.pushState({ mfsheet: 1 }, ''); }
+      else if (!on && mark) { markSkip = true; history.back(); } // closed with a button: drop the extra entry
+    } catch (e) { markSkip = false; }
+  }
+  function sheetBack() {
+    if (S.mode === 'journey') window.MF_JOURNEY.back();
+    else if (S.mode === 'place' && S.prevMode === 'results') closeSheet(false);
+    else resetSearch();
   }
   function renderTip() { // one-time introduction to the journey planner
     var tip = $('jtip'), show = (S.mapOn || wide.matches) && !S.mode && !ls('mf_jtip') && !S.loading;
@@ -531,12 +549,14 @@
       if (first) render(); else if (far) softRender();
     }, function () { if (quick) return; if (S.km) { S.km = null; render(); } toast(t('loc_fail')); });
   }
-  // location already allowed on an earlier visit: find it in the background, without asking or moving the map
-  function warmLoc() {
+  // location already allowed on an earlier visit: find it in the background, without asking
+  function warmLoc(start) {
     if (!navigator.geolocation || S.view === 'tv' || window.top !== window) return;
+    // at start the map opens where the person is, unless they have already moved it or opened something
+    function free() { return start && S.view === 'home' && !S.mode && !S.showArea && !S.mq; }
     geoAllowed().then(function (ok) {
       if (!ok) return; var had = S.loc;
-      findMe(function (f) { if (had && !S.loc) return; var far = moved(S.loc, f); setLoc(f); had = S.loc; MAP.showUser(f.lat, f.lng, true); if (far) softRender(); }, function () {});
+      findMe(function (f) { if (had && !S.loc) return; var far = moved(S.loc, f); setLoc(f); had = S.loc; if (far && free()) MAP.startAt(f.lat, f.lng); MAP.showUser(f.lat, f.lng, true); if (far) softRender(); }, function () {});
     });
   }
   // redraw for something that arrived in the background, without wiping a box the user is typing in
@@ -575,7 +595,10 @@
   async function loadAdmin() {
     if (!S.amid) return;
     var amid = S.amid, ad; S.adata = null; render();
-    try { ad = await API.adminData(amid); } catch (e) { ad = { error: errMsg(e) }; }
+    try {
+      ad = await API.adminData(amid);
+      if ((ad.reports || []).some(function (r) { var x = reported(r); return x && x.kind === 'photo'; })) try { ad.shown = (await API.detail(amid)).photos || []; } catch (e) {} // to show the reported photos
+    } catch (e) { ad = { error: errMsg(e) }; }
     if (S.amid !== amid) return; // the committee switched masjid meanwhile; that load fills S.adata
     S.adata = ad;
     if (S.view === 'admin') render();
@@ -648,15 +671,16 @@
   function viewHome() {
     if (S.filter === 'saved') return viewFollowing();
     var chips = [['near', S.loc ? t('chip_near_on') : t('chip_near')], ['soon', t('chip_soon')]];
-    return helloHead() + heroCard() +
+    // one banner at most above the list (the most urgent); the others wait below it, so mosques show without scrolling
+    var ban = (window.MF_RAM ? window.MF_RAM.homeBanners() : []).concat(window.MF_EXTRA ? window.MF_EXTRA.homeBanner() : '').concat((window.MF_PWA && window.MF_PWA.banner()) || (ls('mf_jpromo') ? '' : '<div class="jpromo"><span class="jpi">' + ICON.route + '</span><div><b>' + t('j_promo_t') + '</b><div class="sub">' + t('j_promo_b') + '</div><button type="button" class="btn s" data-act="jopen">' + t('j_plan') + '</button></div><button type="button" class="iconbtn" data-act="jpromoclose" aria-label="Close">' + ICON.close + '</button></div>')).filter(Boolean);
+    var mine = myMasjid(), urgent = window.MF_EXTRA && window.MF_EXTRA.eidSoon() || window.MF_RAM && window.MF_RAM.homeBanners().length; // app promos (install, journey) always stay below
+    return helloHead() + (mine ? heroCard() : '') +
       '<div class="search">' + ICON.search + '<input id="q" type="search" autocomplete="off" placeholder="' + esc(t('search_ph')) + '" value="' + esc(S.q) + '"></div>' +
       '<div class="chips">' + chips.map(function (c) { var on = c[0] === 'near' ? !!S.loc : S.filter === c[0]; return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="chip" data-v="' + c[0] + '">' + (c[0] === 'near' ? ICON.loc : '') + c[1] + '</button>'; }).join('') + '</div>' +
       (S.offline ? '<div class="notice warn">' + t('offline') + '</div>' : '') +
       (API.mode === 'demo' ? '<div class="notice demo">' + t('demo_note') + '</div>' : '') +
-      (window.MF_EXTRA ? window.MF_EXTRA.homeBanner() : '') + (window.MF_RAM ? window.MF_RAM.homeBanners() : '') +
-      // at most one promo at a time, so the list stays near the top: install first, then the journey planner
-      ((window.MF_PWA && window.MF_PWA.banner()) || (ls('mf_jpromo') ? '' : '<div class="jpromo"><span class="jpi">' + ICON.route + '</span><div><b>' + t('j_promo_t') + '</b><div class="sub">' + t('j_promo_b') + '</div><button type="button" class="btn s" data-act="jopen">' + t('j_plan') + '</button></div><button type="button" class="iconbtn" data-act="jpromoclose" aria-label="Close">' + ICON.close + '</button></div>')) +
-      '<div id="tbl">' + tableHtml() + '</div>';
+      (urgent ? ban.shift() : '') +
+      '<div id="tbl">' + tableHtml() + '</div>' + (S.loading ? '' : (mine ? '' : heroCard()) + ban.join(''));
   }
   function hijriTxt() { return window.MF_HIJRI ? window.MF_HIJRI(new Date(), S.lang) : ''; }
   function helloHead(title) {
@@ -859,9 +883,25 @@
     if (d.loading) return '<div class="mload" role="status" aria-label="' + t('loading') + '"><span class="moonld"></span></div>';
     return '<div class="sec">' + (d.events.length ? d.events.map(function (e) { return evRow(e); }).join('') : '<div class="empty">' + t('no_events') + '</div>') + '</div>';
   }
-  function cmRow(c) {
+  // ---- reporting a comment or photo ----
+  // Kept in time_reports as "[comment:<id>] reason: details", so the committee's inbox and the admin console can show and remove it.
+  var RP_WHY = { abuse: 'Abusive or hateful', person: 'Shows or names someone without permission', spam: 'Spam or advertising', false: 'False or misleading', other: 'Other' };
+  function hid() { var h = jp(ls('mf_hidden'), {}); return { ids: h.ids || [], names: h.names || [] }; }
+  function nameKey(n) { return String(n || '').trim().toLowerCase(); }
+  function visible(l) { var h = hid(); return (l || []).filter(function (x) { return h.ids.indexOf(x.id) < 0 && !(x.name && h.names.indexOf(nameKey(x.name)) >= 0); }); }
+  function hiddenNote(l) { var n = (l || []).length - visible(l).length; return n ? '<p class="hint">' + t('rp_hidden_n', { n: '<bdi>' + n + '</bdi>' }) + ' <button type="button" class="link" data-act="rpshow">' + t('rp_show') + '</button></p>' : ''; }
+  function reportItem(kind, id, name) {
+    modal('<h2>' + t(kind === 'photo' ? 'rp_photo' : 'rp_comment') + '</h2><p class="sub">' + t('rp_sub') + '</p><form class="f" data-form="reportitem" data-kind="' + kind + '" data-id="' + esc(id) + '" data-name="' + esc(name || '') + '">' +
+      '<fieldset class="rp-why"><legend>' + t('rp_why') + '</legend>' + Object.keys(RP_WHY).map(function (k) { return '<label><input type="radio" name="why" value="' + k + '" required><span>' + t('rp_' + k) + '</span></label>'; }).join('') + '</fieldset>' +
+      '<label>' + t('rp_more') + '<textarea name="message" rows="3" maxlength="180"></textarea></label>' +
+      (nameKey(name) ? '<label class="rp-hide"><input type="checkbox" name="hide" value="1"><span>' + t('rp_hide', { n: '<b><bdi>' + esc(name) + '</bdi></b>' }) + '</span></label>' : '') +
+      '<div class="row"><button class="btn">' + t('send') + '</button><button type="button" class="btn o" data-act="closemodal">' + t('cancel') + '</button></div>' +
+      (C.CONTACT_EMAIL ? '<p class="hint">' + t('rp_mail') + ' <a href="mailto:' + esc(C.CONTACT_EMAIL) + '">' + esc(C.CONTACT_EMAIL) + '</a></p>' : '') + '</form>');
+  }
+  function reported(r) { var x = /^\[(photo|comment):([\w-]{1,40})\]\s*/.exec(r.message || ''); return x ? { kind: x[1], id: x[2], text: r.message.slice(x[0].length) } : null; }
+  function cmRow(c, rep) {
     var cols = ['#1a73e8', '#188038', '#d93025', '#e37400', '#9334e6', '#00897b'], i = (c.name || '?').charCodeAt(0) % cols.length;
-    return '<div class="cm"><span class="av" style="background:' + cols[i] + '">' + esc((c.name || '?')[0].toUpperCase()) + '</span><div><b dir="auto">' + esc(c.name) + '</b> <span class="sub">· ' + agoShort(c.ts) + '</span><p dir="auto">' + esc(c.body) + '</p></div></div>';
+    return '<div class="cm"><span class="av" style="background:' + cols[i] + '">' + esc((c.name || '?')[0].toUpperCase()) + '</span><div><b dir="auto">' + esc(c.name) + '</b> <span class="sub">· ' + agoShort(c.ts) + '</span><p dir="auto">' + esc(c.body) + '</p>' + (rep ? '<button type="button" class="cm-rp" data-act="rpitem" data-kind="comment" data-id="' + esc(c.id) + '" data-name="' + esc(c.name) + '">' + t('rp_btn') + '</button>' : '') + '</div></div>';
   }
   function talkTab(m, d) {
     var h = '<div class="sec"><div class="notice warn">' + t('talk_rule') + '</div>';
@@ -869,7 +909,7 @@
     h += '<form class="f" data-form="comment"><label>' + t('your_name') + '<input name="name" required maxlength="40" autocomplete="name"></label><label>' + t('comment') + '<textarea name="body" rows="3" required maxlength="500"></textarea></label><button class="btn">' + t('submit_approval') + '</button></form>';
     h += '<h3 class="h3">' + t('discussion') + '</h3>';
     if (d.loading) h += '<div class="mload" role="status" aria-label="' + t('loading') + '"><span class="moonld"></span></div>';
-    else h += d.comments.length ? d.comments.map(cmRow).join('') : '<div class="empty">' + t('no_comments') + '</div>';
+    else { var cs = visible(d.comments); h += (cs.length ? cs.map(function (c) { return cmRow(c, true); }).join('') : '<div class="empty">' + t('no_comments') + '</div>') + hiddenNote(d.comments); }
     return h + '</div>';
   }
 
@@ -932,7 +972,14 @@
     return h + '</div>';
   }
   function aReports(a) {
-    return '<div class="sec">' + (a.reports.length ? a.reports.map(function (r) { return '<div class="pend"><b>' + (r.prayer ? pn(r.prayer) : t('general')) + '</b> <span class="sub">· ' + agoShort(r.ts) + '</span><p dir="auto">' + esc(r.message) + '</p><div class="row"><button type="button" class="btn s" data-act="atab" data-v="times">' + t('update_times') + '</button><button type="button" class="btn s o" data-act="resolve" data-r="' + r.id + '">' + t('mark_resolved') + '</button></div></div>'; }).join('') : '<div class="empty">' + t('no_reports') + '</div>') + '</div>';
+    return '<div class="sec">' + (a.reports.length ? a.reports.map(function (r) {
+      var x = reported(r);
+      if (x) {
+        var c = x.kind === 'comment' && a.approved.filter(function (y) { return y.id === x.id; })[0], p = x.kind === 'photo' && (a.shown || []).filter(function (y) { return y.id === x.id; })[0];
+        return '<div class="pend"><b>' + t(x.kind === 'photo' ? 'rp_a_photo' : 'rp_a_comment') + '</b> <span class="sub">· ' + agoShort(r.ts) + '</span><p dir="auto">' + esc(x.text) + '</p>' + (c ? cmRow(c) : p ? '<img class="rp-img" src="' + esc(p.url) + '" alt="' + esc(p.caption || '') + '">' : '<p class="hint">' + t('rp_gone') + '</p>') +
+          '<div class="row">' + (c || p ? '<button type="button" class="btn s r" data-act="rpremove" data-kind="' + x.kind + '" data-i="' + esc(x.id) + '" data-r="' + r.id + '">' + t('remove') + '</button>' : '') + '<button type="button" class="btn s o" data-act="resolve" data-r="' + r.id + '">' + t(c || p ? 'rp_keep' : 'mark_resolved') + '</button></div></div>';
+      }
+      return '<div class="pend"><b>' + (r.prayer ? pn(r.prayer) : t('general')) + '</b> <span class="sub">· ' + agoShort(r.ts) + '</span><p dir="auto">' + esc(r.message) + '</p><div class="row"><button type="button" class="btn s" data-act="atab" data-v="times">' + t('update_times') + '</button><button type="button" class="btn s o" data-act="resolve" data-r="' + r.id + '">' + t('mark_resolved') + '</button></div></div>'; }).join('') : '<div class="empty">' + t('no_reports') + '</div>') + '</div>';
   }
   function aDetails(m) {
     var f = m.facCommittee || m.facilities || {};
@@ -984,7 +1031,13 @@
     if (!viaBack && history.state && history.state.mfpage) { pgSkip = true; history.back(); }
   }
   var pgSkip = false;
-  window.addEventListener('popstate', function () { if (pgSkip) { pgSkip = false; return; } if ($('modal').classList.contains('on')) askClose(true); });
+  window.addEventListener('popstate', function () {
+    if (pgSkip) { pgSkip = false; return; }
+    if (markSkip) { markSkip = false; markBack(); return; }
+    if ($('modal').classList.contains('on')) { askClose(true); return; }
+    // the address is unchanged only when the extra entry was left with Back, not when another page was opened
+    if (onSheet() && !(history.state && history.state.mfsheet) && location.hash === markHash) sheetBack();
+  });
   document.addEventListener('input', function (e) { if (e.target && e.target.closest && e.target.closest('#mbox')) pgDirty = true; }, true);
   document.addEventListener('submit', function (e) { if (e.target && e.target.closest && e.target.closest('#mbox')) pgDirty = false; }, true);
   function reportForm(m) {
@@ -1064,6 +1117,9 @@
       case 'delnt': if (!window.confirm(t('n_del_q'))) return; await adminDo(function () { return API.deleteNotice(b.getAttribute('data-n')); }, t('n_deleted')); return;
       case 'pinnt': await adminDo(function () { return API.pinNotice(b.getAttribute('data-n'), !!b.getAttribute('data-v')); }, t(b.getAttribute('data-v') ? 'n_pinned_msg' : 'n_unpinned_msg')); return;
       case 'delev': if (!window.confirm(t('ev_del_q'))) return; await adminDo(function () { return API.deleteEvent(b.getAttribute('data-e')); }, t('event_deleted')); return;
+      case 'rpitem': reportItem(b.getAttribute('data-kind'), id, b.getAttribute('data-name')); return;
+      case 'rpshow': ls('mf_hidden', null); render(); return;
+      case 'rpremove': { var ri = b.getAttribute('data-i'); await adminDo(async function () { if (b.getAttribute('data-kind') === 'photo') await API.decidePhoto(ri, 'rejected'); else await API.deleteComment(ri); await API.resolveReport(b.getAttribute('data-r')); }, t('removed_msg')); return; }
       case 'resolve': await adminDo(function () { return API.resolveReport(b.getAttribute('data-r')); }, t('resolved_msg')); return;
       default: if (window.MF_DON && window.MF_DON.act(a, b, e)) return; if (window.MF_PWA && window.MF_PWA.act(a, b, e)) return; if (window.MF_TV && window.MF_TV.act(a, b, e)) return; if (window.MF_EXTRA && window.MF_EXTRA.act(a, b, e)) return; if (window.MF_RAM && window.MF_RAM.act(a, b, e)) return; if (window.MF_VOL && window.MF_VOL.act(a, b, e)) return; if (window.MF_ACC && window.MF_ACC.act(a, b, e)) return; if (window.MF_COMM && window.MF_COMM.act(a, b, e)) return; if (window.MF_JOURNEY) window.MF_JOURNEY.act(a, b, e);
     }
@@ -1095,6 +1151,11 @@
         S.justPosted = true; render();
       } else if (k === 'report') {
         await API.submitReport(f.getAttribute('data-id'), val('prayer'), val('message')); pgDirty = false; askClose(); toast(t('report_thanks'));
+      } else if (k === 'reportitem') {
+        var rid = f.getAttribute('data-id'), rn = nameKey(f.getAttribute('data-name')), more = val('message');
+        await API.submitReport(S.sel, null, ('[' + f.getAttribute('data-kind') + ':' + rid + '] ' + RP_WHY[val('why')] + (more ? ': ' + more : '')).slice(0, 300));
+        var hh = hid(); hh.ids.push(rid); if (val('hide') && rn && hh.names.indexOf(rn) < 0) hh.names.push(rn); ls('mf_hidden', JSON.stringify(hh));
+        pgDirty = false; askClose(); render(); toast(t('rp_thanks'));
       } else if (k === 'claim') {
         await API.submitClaim({ place_id: S.place && S.place.place_id, mosque_name: val('mosque_name'), name: val('name'), phone: val('phone'), role: val('role') });
         pgDirty = false; askClose(); if (S.mapOn) closeSheet(); else S.place = null; toast(t('claim_thanks'));
@@ -1185,13 +1246,14 @@
     // until the data and sign-in are ready, show only the loader (not the list) for whatever page is being opened
     // (a returning visitor sees the list saved on this phone at once; fresh data replaces it a moment later)
     S.booting = S.starting = true;
+    if (history.state && history.state.mfsheet) try { history.replaceState(null, ''); } catch (e) {} // left over from before a reload
     var saved = API.mode === 'live' ? jp(ls('mf_cache'), []) : [], share = !!(S.gmPending || linkFrom(new URLSearchParams(location.search)));
     if (saved.length && !share) S.list = saved;
     var r0 = readRoute(); if (r0.map) { S.view = 'home'; S.lastBase = 'map'; setMap(true); } else if (r0.view && r0.view !== 'home') S.view = r0.view; else if (r0.filter === 'saved') S.filter = 'saved';
     render();
     S.apiReady = API.init().catch(function (e) { console.error(e); S.error = true; });
     function early() { return !share && EARLY.test(r0.view) && r0.filter !== 'saved' && !/access_token=|error=/.test(location.hash); }
-    if (S.list.length && early() && (r0.view === 'mosque' ? bySlug(r0.slug) : /^\/(index\.html)?$/.test(location.pathname))) { S.loading = false; showList(); S.booting = false; applyRoute(); warmLoc(); var warmed = true; }
+    if (S.list.length && early() && (r0.view === 'mosque' ? bySlug(r0.slug) : /^\/(index\.html)?$/.test(location.pathname))) { S.loading = false; showList(); S.booting = false; applyRoute(); warmLoc(true); var warmed = true; }
     await S.apiReady;
     var mine = (async function () {
       try { S.user = await API.getUser(); } catch (e) { S.user = null; }
@@ -1208,7 +1270,7 @@
     S.booting = S.starting = false;
     var shared = sharedLink();
     if (opened) softRender(); else applyRoute();
-    if (!warmed) warmLoc();
+    if (!warmed) warmLoc(!shared);
     if (shared) openMapsLink(shared.raw, shared.hint);
     if (wide.matches && S.view !== 'tv') ensureMap();
     setInterval(function () { if (S.view === 'tv') return; if (S.view === 'home' && $('tbl')) $('tbl').innerHTML = tableHtml(); else if (S.view === 'mosque') refreshTimes(); if (S.sheet !== 'full') renderMapUI(); }, 60000);
@@ -1258,7 +1320,7 @@
     try { var m = await API.getMosque(id); if (!m) return; S.my = S.my.filter(function (x) { return x.id !== id; }).concat([m]); S.amid = id; S.atab = tab || 'times'; S.adata = null; if (replace) { history.replaceState(null, '', '#admin'); applyRoute(); } else go('admin'); }
     catch (e) { toast(esc(e.message || t('err_generic'))); }
   }
-  window.MF_APP = { warmLoc: warmLoc, afterLogin: function () { var r = S.afterLogin; S.afterLogin = null; if (r && S.user) openAdmin(r.id, r.tab, true); }, byCode: byCode, timeGuessWarm: timeGuessWarm, openAdmin: openAdmin, reload: async function () { try { await loadList(); if (S.user) await refreshMine(); } catch (e) {} render(); }, base: base, bySlug: bySlug, loadQR: function () { return loadQR(); }, ensureMap: function () { return ensureMap(); }, P: P, T12: T12, fdate: fdate, kmTxt: kmTxt, dist: dist, dirUrl: dirUrl, pn: pn, icon: ICON, toMin: toMin, locate: function (f) { locate(f); }, reloadSuper: function () { if (window.MF_ACC) window.MF_ACC.loadSuper(); }, state: S, t: t, esc: esc, L: L, toast: toast, byId: byId, go: function (h) { go(h); }, ago: function (ts) { return agoShort(ts); }, renderMapUI: function () { renderMapUI(); }, wide: function () { return wide.matches; },
+  window.MF_APP = { visible: visible, hiddenNote: hiddenNote, warmLoc: warmLoc, afterLogin: function () { var r = S.afterLogin; S.afterLogin = null; if (r && S.user) openAdmin(r.id, r.tab, true); }, byCode: byCode, timeGuessWarm: timeGuessWarm, openAdmin: openAdmin, reload: async function () { try { await loadList(); if (S.user) await refreshMine(); } catch (e) {} render(); }, base: base, bySlug: bySlug, loadQR: function () { return loadQR(); }, ensureMap: function () { return ensureMap(); }, P: P, T12: T12, fdate: fdate, kmTxt: kmTxt, dist: dist, dirUrl: dirUrl, pn: pn, icon: ICON, toMin: toMin, locate: function (f) { locate(f); }, reloadSuper: function () { if (window.MF_ACC) window.MF_ACC.loadSuper(); }, state: S, t: t, esc: esc, L: L, toast: toast, byId: byId, go: function (h) { go(h); }, ago: function (ts) { return agoShort(ts); }, renderMapUI: function () { renderMapUI(); }, wide: function () { return wide.matches; },
     modal: function (h) { modal(h); }, closeModal: function () { closeModal(); }, render: function () { render(); },
     reloadAdmin: function () { return loadAdmin(); }, refreshMine: function () { return refreshMine(); },
     reloadList: async function () { await loadList(); render(); },

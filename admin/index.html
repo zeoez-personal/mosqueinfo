@@ -384,8 +384,14 @@
       }));
       var ts = chk(await sb.from('time_suggestions').select('id,mosque_id,submitter_name,photo_path,created_at').eq('status', 'pending').order('created_at')) || [];
       var ph = chk(await sb.from('photos').select('id,mosque_id,path,caption,uploader_name,created_at').eq('status', 'pending').order('created_at').limit(60)) || [], urls = {};
-      if (ph.length) { var su = await sb.storage.from('mosque-photos').createSignedUrls(ph.map(function (x) { return x.path; }), 3600); (su.data || []).forEach(function (u) { if (u.signedUrl) urls[u.path] = u.signedUrl; }); }
-      var mids = rq.map(function (r) { return r.mosque_id; }).concat(ts.map(function (x) { return x.mosque_id; }), ph.map(function (x) { return x.mosque_id; })).filter(Boolean), names = {};
+      // comments and photos reported in the app: "[photo:<id>] reason" in time_reports (app.js, reportItem)
+      var rep = (chk(await sb.from('time_reports').select('id,mosque_id,message,created_at').eq('resolved', false).like('message', '[%').order('created_at').limit(100)) || []).map(function (r) { var q = /^\[(photo|comment):([0-9a-f-]{36})\]\s*/i.exec(r.message || ''); if (q) r.x = { kind: q[1], id: q[2], text: r.message.slice(q[0].length) }; return r; }).filter(function (r) { return r.x; }), rpaths = [];
+      var ridsOf = function (k) { return rep.filter(function (r) { return r.x.kind === k; }).map(function (r) { return r.x.id; }); }, found = {};
+      if (ridsOf('photo').length) (chk(await sb.from('photos').select('id,mosque_id,path').in('id', ridsOf('photo')).neq('status', 'rejected')) || []).forEach(function (x) { found[x.id] = x; rpaths.push(x.path); });
+      if (ridsOf('comment').length) (chk(await sb.from('comments').select('id,mosque_id,author_name,body').in('id', ridsOf('comment'))) || []).forEach(function (x) { found[x.id] = x; });
+      rep.forEach(function (r) { var it = found[r.x.id]; r.it = it && it.mosque_id === r.mosque_id ? it : null; });
+      if (ph.length || rpaths.length) { var su = await sb.storage.from('mosque-photos').createSignedUrls(ph.map(function (x) { return x.path; }).concat(rpaths), 3600); (su.data || []).forEach(function (u) { if (u.signedUrl) urls[u.path] = u.signedUrl; }); }
+      var mids = rq.map(function (r) { return r.mosque_id; }).concat(ts.map(function (x) { return x.mosque_id; }), ph.map(function (x) { return x.mosque_id; }), rep.map(function (x) { return x.mosque_id; })).filter(Boolean), names = {};
       if (mids.length) (chk(await sb.from('mosques').select('id,name_en,area_en').in('id', mids)) || []).forEach(function (m) { names[m.id] = m.name_en + (m.area_en ? ', ' + m.area_en : ''); });
     } catch (e) { V('<div class="empty">' + esc(e.message) + '</div>'); return; }
     var h = '<h2>New mosques added from the map (' + pm.length + ')</h2>';
@@ -409,6 +415,13 @@
       return '<div class="item"><div class="t"><div><b>' + esc(names[x.mosque_id] || 'Mosque') + '</b> <span class="sub">· ' + esc(x.submitter_name || 'A visitor') + ' · ' + ago(x.created_at) + (x.photo_path ? ' · with a photo' : ' · typed in') + '</span></div><span class="tag pending">Pending</span></div>' +
         '<div class="acts"><button class="btn s" data-tsrev="' + x.mosque_id + '">Review and apply</button></div></div>';
     }).join('') : '<div class="empty">No times waiting.</div>';
+    h += '<h2>Reported comments and photos (' + rep.length + ')</h2>';
+    h += rep.length ? rep.map(function (r) {
+      var x = r.x, it = r.it, act = 'data-rep="' + r.id + '" data-kind="' + x.kind + '" data-i="' + esc(x.id) + '" data-mid="' + r.mosque_id + '"';
+      return '<div class="item"><div class="t"><div><b>' + esc(names[r.mosque_id] || 'Mosque') + '</b> <span class="sub">· ' + (x.kind === 'photo' ? 'Photo' : 'Comment') + ' · ' + ago(r.created_at) + '</span></div><span class="tag pending">Reported</span></div><p dir="auto"><b>Reason:</b> ' + esc(x.text) + '</p>' +
+        (!it ? '<p class="sub">Already removed.</p>' : x.kind === 'photo' ? (urls[it.path] ? '<img src="' + esc(urls[it.path]) + '" alt="" style="max-width:260px;max-height:200px;border-radius:10px">' : '<p class="sub">No preview</p>') : '<p dir="auto"><b>' + esc(it.author_name) + ':</b> ' + esc(it.body) + '</p>') +
+        '<div class="acts">' + (it ? '<button class="btn ro s" data-rm="1" ' + act + '>Remove it</button>' : '') + '<button class="btn o s" ' + act + '>' + (it ? 'Keep it' : 'Clear') + '</button></div></div>';
+    }).join('') : '<div class="empty">Nothing reported.</div>';
     h += '<h2>Photos added by visitors (' + ph.length + ')</h2>';
     h += ph.length ? '<div class="phgrid">' + ph.map(function (x) {
       return '<div class="phc">' + (urls[x.path] ? '<a href="' + esc(urls[x.path]) + '" target="_blank" rel="noopener"><img src="' + esc(urls[x.path]) + '" alt="" loading="lazy"></a>' : '<div class="phx">No preview</div>') +
@@ -416,6 +429,10 @@
         '<div class="acts"><button class="btn s" data-phok="' + x.id + '">Approve</button><button class="btn ro s" data-phno="' + x.id + '">Reject</button></div></div></div>';
     }).join('') + '</div>' : '<div class="empty">No photos waiting.</div>';
     V(h);
+    bind('[data-rep]', function (b) { run(b, async function () {
+      if (b.getAttribute('data-rm')) { var ix = b.getAttribute('data-i'), mid = b.getAttribute('data-mid'); chk(b.getAttribute('data-kind') === 'photo' ? await sb.from('photos').update({ status: 'rejected' }).eq('id', ix).eq('mosque_id', mid) : await sb.from('comments').delete().eq('id', ix).eq('mosque_id', mid)); }
+      chk(await sb.from('time_reports').update({ resolved: true }).eq('id', b.getAttribute('data-rep'))); approvals();
+    }, b.getAttribute('data-rm') ? 'Removed.' : 'Report cleared.'); });
     bind('[data-phok]', function (b) { run(b, async function () { chk(await sb.from('photos').update({ status: 'approved' }).eq('id', b.getAttribute('data-phok'))); approvals(); }, 'Photo approved. It now shows on the mosque page.'); });
     bind('[data-phno]', function (b) { run(b, async function () { chk(await sb.from('photos').update({ status: 'rejected' }).eq('id', b.getAttribute('data-phno'))); approvals(); }, 'Photo rejected.'); });
     bind('[data-tsrev]', function (b) { openInApp(b.getAttribute('data-tsrev'), 'inbox'); });

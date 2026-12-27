@@ -22,7 +22,9 @@ let bad = 0; const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') 
       await wait(400);
       check('privacy in the app covers donations', await p.evaluate(() => /UPI reference/.test(document.querySelector('.legal').textContent))); await p.shot('privacy');
       await p.evaluate(() => MF_APP.go('terms')); await wait(500); check('terms in the app', await p.evaluate(() => /Donations/.test(document.querySelector('.legal').textContent)));
-      for (const f of ['privacy', 'terms', 'delete-account']) { await p.goto(base + '/' + f + '.html', { waitUntil: 'domcontentloaded' }); check('page ' + f, await p.evaluate(() => document.querySelectorAll('#legal h3').length > 4 && document.documentElement.scrollWidth <= innerWidth)); await p.shot('page-' + f); }
+      check('email address in the app', await p.evaluate(() => /support@zeoez\.io/.test(document.querySelector('.legal').textContent)));
+    { const fs = require('fs'); check('pages switch off Cloudflare email hiding', ['privacy', 'terms', 'delete-account'].every(f => /<!--email_off-->[\s\S]*<!--\/email_off-->/.test(fs.readFileSync(__dirname + '/../' + f + '.html', 'utf8')))); }
+    for (const f of ['privacy', 'terms', 'delete-account']) { await p.goto(base + '/' + f + '.html', { waitUntil: 'domcontentloaded' }); check('page ' + f, await p.evaluate(() => document.querySelectorAll('#legal h3').length > 4 && document.documentElement.scrollWidth <= innerWidth)); await p.shot('page-' + f); }
     }),
     run('comment', '#m-x', async p => {
       await p.evaluate(() => MF_APP.go('m-' + MF_APP.state.list.find(m => m.id === 'm1').slug)); await wait(900);

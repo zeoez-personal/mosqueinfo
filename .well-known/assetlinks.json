@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.zeoez.mosqueinfo",
+      "sha256_cert_fingerprints": [
+        "D0:D7:7D:A5:05:E0:42:B3:43:3A:24:9A:D3:76:50:11:7C:1B:C0:29:1C:7A:40:D4:8A:23:FF:D2:9F:3F:29:02"
+      ]
+    }
+  }
+]

@@ -293,6 +293,7 @@
 
   /* ================= shell ================= */
   var NAV = [['dash', 'Dashboard'], ['approvals', 'Approvals'], ['mosques', 'Mosques'], ['committees', 'Committees'], ['users', 'Users'], ['reviews', 'Reviews'], ['donations', 'Donations']];
+  try { if (parent.MF_ANDROID) NAV.pop(); } catch (e) {} // no donations in the Google Play app
   function badge(k) { var s = ST.stats || {}; var n = k === 'approvals' ? (s.mosques_pending || 0) + (s.requests_pending || 0) : 0; return n ? '<span class="n">' + n + '</span>' : ''; }
   function shell() {
     var nav = NAV.map(function (n) { return '<button data-nav="' + n[0] + '" class="' + (ST.view === n[0] ? 'on' : '') + '">' + n[1] + badge(n[0]) + '</button>'; }).join('');

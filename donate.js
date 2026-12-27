@@ -4,6 +4,7 @@
 // them on (mosqueinfo-phase12.sql). Money goes by UPI straight to the masjid trust's account; the committee confirms it.
 (function () {
   'use strict';
+  if (window.MF_ANDROID) return; // no donations in the Google Play app for now: without MF_DON every donation button, page and tab is left out
   var A = window.MF_APP, API = window.MF_API;
   if (!A) return;
   var S = A.state, esc = A.esc, L = A.L;

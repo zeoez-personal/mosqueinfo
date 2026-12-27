@@ -85,6 +85,16 @@
 <div id="modal"><div id="mbox"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="version.js"></script>
+<script>/* MF_ANDROID = opened as the Google Play app (android/), which has no donations (donate.js). The Play app shares its
+storage with Chrome, so the saved mark counts only in an app window, never in a normal Chrome tab. */
+(function () {
+  var on = /[?&]app=android\b/.test(location.search) || document.referrer.indexOf('android-app://io.zeoez.mosqueinfo') === 0;
+  try {
+    if (on) { sessionStorage.setItem('mf_aapp', '1'); localStorage.setItem('mf_aapp', '1'); }
+    else on = sessionStorage.getItem('mf_aapp') === '1' || (localStorage.getItem('mf_aapp') === '1' && matchMedia('(display-mode: standalone)').matches);
+  } catch (e) {}
+  window.MF_ANDROID = on;
+})();</script>
 <script src="config.js"></script>
 <script src="i18n.js"></script>
 <script src="data.js"></script>

@@ -58,6 +58,14 @@ let bad = 0; const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') 
       const y = await p.evaluate(() => document.querySelector('.mrow').getBoundingClientRect().top); check('first mosque in the top 60% of the screen (px)', y < 740 * .6, Math.round(y)); await p.shot('list');
       check('one banner above the list', await p.evaluate(() => { const t = document.getElementById('tbl'); return [...document.querySelectorAll('.eidban,.jzban,.rmban,.pw-ban,.jpromo')].filter(e => e.compareDocumentPosition(t) & 4).length <= 1; }));
     }),
+    run('android app', '?app=android#list', async (p, ctx) => {
+      const n = async () => [await p.evaluate(() => !!window.MF_DON), await p.evaluate(() => [...document.querySelectorAll('button,a')].filter(e => /donat/i.test(e.textContent)).length)];
+      await p.evaluate(() => MF_APP.go('m-masjid-e-quba')); await wait(900); check('Android app: no donations on the masjid page', String(await n()) === 'false,0', await n());
+      await p.reload({ waitUntil: 'domcontentloaded' }); await wait(1200); check('Android app: still none after a reload', String(await n()) === 'false,0');
+      await p.evaluate(() => MF_APP.go('give-masjid-e-quba')); await wait(500); check('Android app: a donation link opens the home page', await p.evaluate(() => MF_APP.state.view === 'home'));
+      const q = await ctx.newPage(); await q.goto(base + '/index.html#m-masjid-e-quba', { waitUntil: 'domcontentloaded' }); await wait(1800);
+      check('website on the same phone: donations stay', await q.evaluate(() => !!window.MF_DON && [...document.querySelectorAll('button,a')].some(e => /donat/i.test(e.textContent))));
+    }),
     run('map start', '', async (p) => {
       await wait(900); const c = await p.evaluate(() => { const r = document.querySelector('[data-me]').getBoundingClientRect(), m = document.getElementById('map').getBoundingClientRect(); return [Math.round(r.x + r.width / 2 - m.x - m.width / 2), Math.round(r.y + r.height / 2 - m.y - m.height / 2)]; });
       check('map opens on the person (px from centre)', Math.abs(c[0]) < 40 && Math.abs(c[1]) < 40, c); await p.shot('mapstart');

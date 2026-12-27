@@ -5,3 +5,5 @@ Thumbs.db
 .env
 supabase/.temp/
 firebase-sa.json
+*.jks
+*.keystore

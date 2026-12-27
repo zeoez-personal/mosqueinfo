@@ -52,6 +52,7 @@
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
     var newDay = new Date().toDateString() !== day;
     if (S.view === 'tv') { if (newDay) location.reload(); return; }
+    if (S.loc && A.warmLoc && hiddenAt && Date.now() - hiddenAt > 2 * 60 * 1000) A.warmLoc(); // they may have travelled meanwhile
     if (newDay || (hiddenAt && Date.now() - hiddenAt > 20 * 60 * 1000)) { day = new Date().toDateString(); if (A.reload) A.reload(); }
   });
 

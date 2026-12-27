@@ -62,16 +62,19 @@
     mode: 'live',
     init: async function () { await loadSB(); sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { persistSession: true, detectSessionInUrl: true, flowType: 'implicit' } }); },
     listMosques: async function () {
-      var ms = await all(function () { return sb.from('mosques').select(MCOLS).eq('status', 'verified').order('name_en'); });
-      var cur = await all(function () { return sb.from('current_prayer_times').select(TCOLS); });
-      var fut = await all(function () { return sb.from('prayer_times').select(TCOLS).gt('effective_from', today()); });
-      var g = group(cur.concat(fut));
+      var r = await Promise.all([ // together, not one after the other: each call is a full round trip on a phone
+        all(function () { return sb.from('mosques').select(MCOLS).eq('status', 'verified').order('name_en'); }),
+        all(function () { return sb.from('current_prayer_times').select(TCOLS); }),
+        all(function () { return sb.from('prayer_times').select(TCOLS).gt('effective_from', today()); })
+      ]), ms = r[0], g = group(r[1].concat(r[2]));
       return ms.map(function (m) { return shape(m, g[m.id]); });
     },
     detail: async function (id) {
-      var ev = chk(await sb.from('events').select('*').eq('mosque_id', id).gte('event_date', today()).order('event_date').limit(30));
-      var an = chk(await sb.from('announcements').select('*').eq('mosque_id', id).or('expires_on.is.null,expires_on.gte.' + today()).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(5));
-      var cm = chk(await sb.from('comments').select('id,author_name,body,created_at,status').eq('mosque_id', id).eq('status', 'approved').order('created_at', { ascending: false }).limit(50));
+      var r = await Promise.all([
+        sb.from('events').select('*').eq('mosque_id', id).gte('event_date', today()).order('event_date').limit(30),
+        sb.from('announcements').select('*').eq('mosque_id', id).or('expires_on.is.null,expires_on.gte.' + today()).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(5),
+        sb.from('comments').select('id,author_name,body,created_at,status').eq('mosque_id', id).eq('status', 'approved').order('created_at', { ascending: false }).limit(50)
+      ]), ev = chk(r[0]), an = chk(r[1]), cm = chk(r[2]);
       return { events: ev.map(evShape), announcements: an.map(anShape), comments: cm.map(cmShape) };
     },
     submitComment: async function (id, name, body) { chk(await sb.from('comments').insert({ mosque_id: id, author_name: name, body: body })); },
@@ -278,17 +281,19 @@
   var liveList = Live.listMosques, liveDetail = Live.detail, liveAdmin = Live.adminData;
   Object.assign(Live, {
     listMosques: async function () {
-      var base = await liveList(), sums = {};
-      try { (chk(await sb.rpc('mosque_summaries')) || []).forEach(function (s) { sums[s.mosque_id] = s; }); } catch (e) { console.warn('summaries', e); }
+      var r = await Promise.all([liveList(), sb.rpc('mosque_summaries')]), base = r[0], sums = {};
+      try { (chk(r[1]) || []).forEach(function (s) { sums[s.mosque_id] = s; }); } catch (e) { console.warn('summaries', e); }
       return base.map(function (m) { return withSummary(m, sums[m.id]); });
     },
     myMosques: (function (orig) { return async function () { return (await orig()).map(function (m) { return withSummary(m, null); }); }; })(Live.myMosques),
     detail: async function (id) {
-      var d = await liveDetail(id);
-      var rv = chk(await sb.from('reviews').select('id,rating,answers,body,author_name,created_at,body_status').eq('mosque_id', id).eq('body_status', 'approved').order('created_at', { ascending: false }).limit(50));
-      var ph = chk(await sb.from('photos').select('id,path,caption,uploader_name,created_at').eq('mosque_id', id).eq('status', 'approved').order('created_at', { ascending: false }).limit(60));
+      var r = await Promise.all([
+        liveDetail(id),
+        sb.from('reviews').select('id,rating,answers,body,author_name,created_at,body_status').eq('mosque_id', id).eq('body_status', 'approved').order('created_at', { ascending: false }).limit(50),
+        sb.from('photos').select('id,path,caption,uploader_name,created_at').eq('mosque_id', id).eq('status', 'approved').order('created_at', { ascending: false }).limit(60),
+        sb.rpc('mosque_rating_dist', { p_mosque: id })
+      ]), d = r[0], rv = chk(r[1]), ph = chk(r[2]), dist = chk(r[3]) || [0, 0, 0, 0, 0];
       var urls = await signed(ph.map(function (x) { return x.path; }));
-      var dist = chk(await sb.rpc('mosque_rating_dist', { p_mosque: id })) || [0, 0, 0, 0, 0];
       d.reviews = rv.map(rvShape); d.dist = dist;
       d.photos = ph.map(function (x) { return { id: x.id, url: urls[x.path], caption: x.caption, name: x.uploader_name }; }).filter(function (x) { return x.url; });
       return d;
@@ -613,11 +618,11 @@
   ['listMosques', 'myMosques', 'getMosque'].forEach(function (fn) {
     var lf = Live[fn];
     if (lf) Live[fn] = async function (a) {
+      function q() { return sb.from('special_prayers').select('*').gte('on_date', addDays(-1)).lte('on_date', addDays(EID_DAYS)); }
+      if (fn === 'listMosques') { var both = await Promise.all([lf.apply(Live, arguments), all(q)]); return attachEid(both[0], both[1]); }
       var r = await lf.apply(Live, arguments); if (!r) return r;
       var ids = (Array.isArray(r) ? r : [r]).map(function (m) { return m.id; }); if (!ids.length) return r;
-      function q() { return sb.from('special_prayers').select('*').gte('on_date', addDays(-1)).lte('on_date', addDays(EID_DAYS)); }
-      var rows = fn === 'listMosques' ? await all(q) : chk(await q().in('mosque_id', ids));
-      return attachEid(r, rows);
+      return attachEid(r, chk(await q().in('mosque_id', ids)));
     };
     var df = Demo[fn];
     if (df) Demo[fn] = async function () { var r = await df.apply(Demo, arguments); return r ? attachEid(r, (DB.special || []).filter(function (x) { return x.on_date >= addDays(-1) && x.on_date <= addDays(EID_DAYS); })) : r; };
@@ -677,14 +682,15 @@
   ['listMosques', 'myMosques', 'getMosque'].forEach(function (fn) {
     var lf = Live[fn];
     if (lf) Live[fn] = async function () {
-      var r = await lf.apply(Live, arguments); if (!r) return r;
-      var ids = (Array.isArray(r) ? r : [r]).map(function (m) { return m.id; }); if (!ids.length) return r;
-      var hy = hijriYear();
+      var hy = hijriYear(), list = fn === 'listMosques', none = function () { return []; };
       function qj() { return sb.from('janazah').select('*').gte('on_date', addDays(-1)).lte('on_date', addDays(2)); }
       function qr() { return sb.from('ramadan').select('*').in('hijri_year', [hy, hy + 1]); }
-      var jz = [], rm = [];
-      try { jz = fn === 'listMosques' ? await all(qj) : chk(await qj().in('mosque_id', ids)); } catch (e) {}
-      try { rm = fn === 'listMosques' ? await all(qr) : chk(await qr().in('mosque_id', ids)); } catch (e) {}
+      var got = await Promise.all([lf.apply(Live, arguments), list ? all(qj).catch(none) : [], list ? all(qr).catch(none) : []]);
+      var r = got[0], jz = got[1], rm = got[2]; if (!r) return r;
+      if (!list) {
+        var ids = (Array.isArray(r) ? r : [r]).map(function (m) { return m.id; }); if (!ids.length) return r;
+        got = await Promise.all([qj, qr].map(function (q) { return q().in('mosque_id', ids).then(chk).then(null, none); })); jz = got[0]; rm = got[1];
+      }
       rm = rm.filter(function (x) { return x.hijri_year === hy; }).concat(rm.filter(function (x) { return x.hijri_year === hy + 1 && !rm.some(function (y) { return y.mosque_id === x.mosque_id && y.hijri_year === hy; }); }));
       return attachRJ(r, jz, rm);
     };

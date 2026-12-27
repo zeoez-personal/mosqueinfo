@@ -349,7 +349,7 @@
   // the installed app is already open: Android hands it the shared place here instead of reloading it
   if ('launchQueue' in window) try {
     window.launchQueue.setConsumer(function (lp) {
-      try { var sh = lp && lp.targetURL && linkFrom(new URL(lp.targetURL).searchParams); if (!sh || sh.raw === S.gmDone) return; if (S.booting !== false) { S.gmPending = sh; return; } S.gmDone = sh.raw; openMapsLink(sh.raw, sh.hint); } catch (e) {}
+      try { var sh = lp && lp.targetURL && linkFrom(new URL(lp.targetURL).searchParams); if (!sh || sh.raw === S.gmDone) return; if (S.starting !== false) { S.gmPending = sh; return; } S.gmDone = sh.raw; openMapsLink(sh.raw, sh.hint); } catch (e) {}
     });
   } catch (e) {}
   async function pasteMaps() {
@@ -503,32 +503,70 @@
       '<div class="ly-key"><span><i class="k-g"></i>' + t('lg_ours') + '</span><span><i class="k-r"></i>' + t('lg_google') + '</span></div>' +
       (MAP.isGoogle() ? '' : '<p class="sub">' + t('layers_demo') + '</p>');
   }
+  // Location: the phone's quick answer (Wi-Fi / mobile network, usually under a second) is shown straight away,
+  // then GPS, which can take many seconds, only corrects it.
+  function geoAllowed() { try { return navigator.permissions.query({ name: 'geolocation' }).then(function (r) { return r.state === 'granted'; }, function () { return false; }); } catch (e) { return Promise.resolve(false); } }
+  function findMe(onFix, onFail) {
+    var best = null, left = 2, fineOn = false, over = false;
+    function got(p) {
+      left--; var c = p.coords; if (best && c.accuracy >= best.acc) return; // the GPS answer was already in
+      best = { lat: c.latitude, lng: c.longitude, acc: c.accuracy }; onFix(best);
+    }
+    function no(e) { left--; if (over || best) return; if ((e && e.code === 1) || left <= 0) { over = true; onFail(); } }
+    function fine() { if (fineOn || over) return; fineOn = true; navigator.geolocation.getCurrentPosition(got, no, { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }); }
+    navigator.geolocation.getCurrentPosition(function (p) { got(p); fine(); }, function (e) { no(e); fine(); }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
+    geoAllowed().then(function (ok) { if (ok) fine(); }); // already allowed: start GPS now (otherwise after the browser has asked once)
+  }
+  function setLoc(f) { S.loc = { lat: f.lat, lng: f.lng }; S.locAt = Date.now(); }
+  function moved(a, b) { return !a || !b || metres(a, b) > 150; }
   function locate(then) {
     if (!navigator.geolocation) { toast(t('loc_fail')); return; }
-    toast(t('loc_finding'));
-    navigator.geolocation.getCurrentPosition(function (p) {
-      S.loc = { lat: p.coords.latitude, lng: p.coords.longitude };
-      MAP.showUser(S.loc.lat, S.loc.lng);
-      $('toast').classList.remove('on');
-      if (then) then(); render();
-    }, function () { if (S.km) { S.km = null; render(); } toast(t('loc_fail')); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+    var shown = null, quick = S.loc && S.locAt && Date.now() - S.locAt < 600000;
+    function show() { MAP.showUser(S.loc.lat, S.loc.lng, !moved(shown, S.loc)); var far = moved(shown, S.loc); shown = S.loc; return far; }
+    if (quick) { show(); if (then) { then(); then = null; } render(); } else toast(t('loc_finding'));
+    findMe(function (f) {
+      setLoc(f); if (!quick) $('toast').classList.remove('on');
+      var first = !shown, far = show();
+      if (then) { then(); then = null; }
+      if (first) render(); else if (far) softRender();
+    }, function () { if (quick) return; if (S.km) { S.km = null; render(); } toast(t('loc_fail')); });
+  }
+  // location already allowed on an earlier visit: find it in the background, without asking or moving the map
+  function warmLoc() {
+    if (!navigator.geolocation || S.view === 'tv' || window.top !== window) return;
+    geoAllowed().then(function (ok) {
+      if (!ok) return; var had = S.loc;
+      findMe(function (f) { if (had && !S.loc) return; var far = moved(S.loc, f); setLoc(f); had = S.loc; MAP.showUser(f.lat, f.lng, true); if (far) softRender(); }, function () {});
+    });
+  }
+  // redraw for something that arrived in the background, without wiping a box the user is typing in
+  function softRender() {
+    if (S.booting) return;
+    var a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#view,#dpane')) { if (S.view === 'home' && $('tbl')) $('tbl').innerHTML = tableHtml(); renderNav(); renderMapUI(); return; }
+    render();
   }
 
   /* ---------- data ---------- */
   async function loadList() {
+    var old = S.loading ? '' : JSON.stringify(S.list);
     try {
-      S.list = await API.listMosques();
-      try { var cd = API.codes ? await API.codes() : {}; S.list.forEach(function (m) { if (cd[m.id]) m.code = cd[m.id]; }); } catch (e) {} // short codes (phase 11)
-      ls('mf_cache', JSON.stringify(S.list)); S.offline = false;
+      var got = await Promise.all([API.listMosques(), API.codes ? API.codes().catch(function () { return {}; }) : {}]), cd = got[1] || {}; // short codes (phase 11)
+      got[0].forEach(function (m) { if (cd[m.id]) m.code = cd[m.id]; });
+      S.list = got[0]; ls('mf_cache', JSON.stringify(S.list)); S.offline = false;
     }
     catch (e) { console.error(e); S.list = jp(ls('mf_cache'), []); S.offline = true; }
-    S.loading = false; MAP.setAll(S.list); MAP.setMosques(S.list);
-    if (window.MF_DON) window.MF_DON.refresh().then(function () { if (!S.booting) render(); }); // which masjids take donations
+    S.loading = false;
+    if (JSON.stringify(S.list) !== old) showList(); // unchanged: leave the pins alone, so they don't flicker
+    if (window.MF_DON) window.MF_DON.refresh().then(softRender); // which masjids take donations
+  }
+  function showList() {
+    MAP.setAll(S.list); if (S.mode !== 'journey') MAP.setMosques(S.mapOn ? mapPins() : S.list);
   }
   async function loadDetail(m) {
     if (S.detail && S.detail.id === m.id && !S.detail.stale) return;
     var mine = S.detail = { id: m.id, loading: true, events: [], announcements: [], comments: [] }, d2;
-    try { var d = await API.detail(m.id); d2 = Object.assign({ id: m.id }, d); }
+    try { if (S.apiReady) await S.apiReady; var d = await API.detail(m.id); d2 = Object.assign({ id: m.id }, d); }
     catch (e) { d2 = { id: m.id, error: true, events: [], announcements: [], comments: [] }; }
     if (S.detail !== mine) return; // another masjid was opened meanwhile; keep its data
     S.detail = d2;
@@ -560,6 +598,7 @@
     if (f) f.hidden = !on;
     document.body.classList.toggle('v-console', !!on);
   }
+  var EARLY = /^(home|mosque|ramadan|janazah|eid|privacy|terms)$/; // pages that don't need the sign-in to be ready
   function render() {
     var ml = $('mapload'); if (ml) ml.hidden = !S.loading;
     document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === 'ur' ? 'rtl' : 'ltr';
@@ -576,7 +615,7 @@
     else if ((S.view === 'ramadan' || S.view === 'janazah') && window.MF_RAM) h = window.MF_RAM.view(S.view);
     else if ((S.view === 'eid' || S.view === 'privacy' || S.view === 'terms') && window.MF_EXTRA) h = window.MF_EXTRA.view(S.view);
     else h = viewHome();
-    if (S.booting) h = '<div class="mload" role="status" aria-label="' + t('loading') + '"><span class="moonld"></span></div>'; // opening: just the loader
+    if (S.booting || (S.starting && !EARLY.test(S.view))) h = '<div class="mload" role="status" aria-label="' + t('loading') + '"><span class="moonld"></span></div>'; // opening: just the loader
     var live = S.view === 'console' && S.super && window.MF_API && window.MF_API.mode !== 'demo';
     consoleFrame(live);
     // desktop: a mosque opens in its own pane on the right; the list stays on the left
@@ -1144,19 +1183,32 @@
   /* ---------- start ---------- */
   async function init() {
     // until the data and sign-in are ready, show only the loader (not the list) for whatever page is being opened
-    S.booting = true;
+    // (a returning visitor sees the list saved on this phone at once; fresh data replaces it a moment later)
+    S.booting = S.starting = true;
+    var saved = API.mode === 'live' ? jp(ls('mf_cache'), []) : [], share = !!(S.gmPending || linkFrom(new URLSearchParams(location.search)));
+    if (saved.length && !share) S.list = saved;
     var r0 = readRoute(); if (r0.map) { S.view = 'home'; S.lastBase = 'map'; setMap(true); } else if (r0.view && r0.view !== 'home') S.view = r0.view; else if (r0.filter === 'saved') S.filter = 'saved';
     render();
-    try { await API.init(); } catch (e) { console.error(e); S.error = true; }
+    S.apiReady = API.init().catch(function (e) { console.error(e); S.error = true; });
+    function early() { return !share && EARLY.test(r0.view) && r0.filter !== 'saved' && !/access_token=|error=/.test(location.hash); }
+    if (S.list.length && early() && (r0.view === 'mosque' ? bySlug(r0.slug) : /^\/(index\.html)?$/.test(location.pathname))) { S.loading = false; showList(); S.booting = false; applyRoute(); warmLoc(); var warmed = true; }
+    await S.apiReady;
+    var mine = (async function () {
+      try { S.user = await API.getUser(); } catch (e) { S.user = null; }
+      if (S.user) { await refreshMine(); if (!S.amid) S.amid = S.my[0] && S.my[0].id; }
+    })();
     await loadList();
-    try { S.user = await API.getUser(); } catch (e) { S.user = null; }
-    if (S.user) { await refreshMine(); S.amid = S.my[0] && S.my[0].id; }
+    if (!S.booting) { if (S.view === 'mosque' && !byId(S.sel)) applyRoute(); else softRender(); }
+    else if (early()) { S.booting = false; applyRoute(); } // the list is enough for these pages: don't wait for the account
+    await mine;
     if (window.MF_ACC) { try { await window.MF_ACC.load(); window.MF_ACC.checkProfile(); } catch (e) { console.error(e); } }
     if (API.onAuth && !S.error) try { API.onAuth(function (ev) { if (S.authBusy) return; /* the sign-in screen is handling it */ if ((ev === 'SIGNED_IN' && !S.user) || (ev === 'SIGNED_OUT' && S.user)) window.MF_ACC.afterSignIn().then(function () { window.MF_ACC.checkProfile(); }); }); } catch (e) { console.error(e); }
     MAP.setLang(S.lang);
-    S.booting = false;
+    var opened = !S.booting && EARLY.test(S.view);
+    S.booting = S.starting = false;
     var shared = sharedLink();
-    applyRoute();
+    if (opened) softRender(); else applyRoute();
+    if (!warmed) warmLoc();
     if (shared) openMapsLink(shared.raw, shared.hint);
     if (wide.matches && S.view !== 'tv') ensureMap();
     setInterval(function () { if (S.view === 'tv') return; if (S.view === 'home' && $('tbl')) $('tbl').innerHTML = tableHtml(); else if (S.view === 'mosque') refreshTimes(); if (S.sheet !== 'full') renderMapUI(); }, 60000);
@@ -1164,7 +1216,7 @@
       var u = e.data && e.data.mfnav; if (!u) return;
       try { var x = new URL(u, location.href); if (x.origin !== location.origin) return; if (x.pathname === location.pathname || x.pathname === '/') { var hh = x.hash.replace(/^#/, ''); if (x.pathname !== location.pathname) history.replaceState(null, '', '/'); go(hh); } else location.href = x.href; } catch (er) {}
     });
-    if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) { try { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {}); var hadSW = !!navigator.serviceWorker.controller, swReloaded = false; navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadSW && !swReloaded && S.view !== 'tv' && !document.querySelector('#auth.on, form:focus-within')) { swReloaded = true; location.reload(); } }); } catch (e) {} }
+    if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) { try { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {}); var hadSW = !!navigator.serviceWorker.controller, swReloaded = false; navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadSW && !swReloaded && (S.view !== 'tv' || (performance.now() < 60000 && !document.fullscreenElement)) && !document.querySelector('#auth.on, form:focus-within')) { swReloaded = true; location.reload(); } }); } catch (e) {} }
   }
 
   /* ---------- typing namaz times: an empty box starts at a likely time, so it only needs a small change ---------- */
@@ -1206,7 +1258,7 @@
     try { var m = await API.getMosque(id); if (!m) return; S.my = S.my.filter(function (x) { return x.id !== id; }).concat([m]); S.amid = id; S.atab = tab || 'times'; S.adata = null; if (replace) { history.replaceState(null, '', '#admin'); applyRoute(); } else go('admin'); }
     catch (e) { toast(esc(e.message || t('err_generic'))); }
   }
-  window.MF_APP = { afterLogin: function () { var r = S.afterLogin; S.afterLogin = null; if (r && S.user) openAdmin(r.id, r.tab, true); }, byCode: byCode, timeGuessWarm: timeGuessWarm, openAdmin: openAdmin, reload: async function () { try { await loadList(); if (S.user) await refreshMine(); } catch (e) {} render(); }, base: base, bySlug: bySlug, loadQR: function () { return loadQR(); }, ensureMap: function () { return ensureMap(); }, P: P, T12: T12, fdate: fdate, kmTxt: kmTxt, dist: dist, dirUrl: dirUrl, pn: pn, icon: ICON, toMin: toMin, locate: function (f) { locate(f); }, reloadSuper: function () { if (window.MF_ACC) window.MF_ACC.loadSuper(); }, state: S, t: t, esc: esc, L: L, toast: toast, byId: byId, go: function (h) { go(h); }, ago: function (ts) { return agoShort(ts); }, renderMapUI: function () { renderMapUI(); }, wide: function () { return wide.matches; },
+  window.MF_APP = { warmLoc: warmLoc, afterLogin: function () { var r = S.afterLogin; S.afterLogin = null; if (r && S.user) openAdmin(r.id, r.tab, true); }, byCode: byCode, timeGuessWarm: timeGuessWarm, openAdmin: openAdmin, reload: async function () { try { await loadList(); if (S.user) await refreshMine(); } catch (e) {} render(); }, base: base, bySlug: bySlug, loadQR: function () { return loadQR(); }, ensureMap: function () { return ensureMap(); }, P: P, T12: T12, fdate: fdate, kmTxt: kmTxt, dist: dist, dirUrl: dirUrl, pn: pn, icon: ICON, toMin: toMin, locate: function (f) { locate(f); }, reloadSuper: function () { if (window.MF_ACC) window.MF_ACC.loadSuper(); }, state: S, t: t, esc: esc, L: L, toast: toast, byId: byId, go: function (h) { go(h); }, ago: function (ts) { return agoShort(ts); }, renderMapUI: function () { renderMapUI(); }, wide: function () { return wide.matches; },
     modal: function (h) { modal(h); }, closeModal: function () { closeModal(); }, render: function () { render(); },
     reloadAdmin: function () { return loadAdmin(); }, refreshMine: function () { return refreshMine(); },
     reloadList: async function () { await loadList(); render(); },

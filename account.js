@@ -29,16 +29,19 @@
 
   async function load() { // after start-up or a sign-in/sign-out
     if (!S.user) { S.super = false; S.notifs = []; S.myReqs = []; S.follows = jp(ls('mf_follows'), {}) || {}; return; }
-    try { S.super = (await API.roles()).super; } catch (e) { S.super = false; }
+    // all asked together; each answer is used in turn below
+    function ask(fn) { var p = Promise.resolve().then(function () { return API[fn](); }); p.catch(function () {}); return p; }
+    var qRoles = ask('roles'), qFollows = ask('follows'), qSet = ask('getSettings'), qNotif = ask('notifications'), qReq = ask('myRequests');
+    try { S.super = (await qRoles).super; } catch (e) { S.super = false; }
     try {
-      var local = jp(ls('mf_follows'), {}) || {}, server = await API.follows(), map = {};
+      var local = jp(ls('mf_follows'), {}) || {}, server = await qFollows, map = {};
       server.forEach(function (f) { map[f.mosque_id] = { notify_times: f.notify_times, notify_events: f.notify_events, reminders: f.reminders || {} }; });
       for (var id in local) if (!map[id] && A.byId(id)) { await API.setFollow(id, local[id]); map[id] = local[id]; } // keep what they followed before signing in
       S.follows = map; ls('mf_follows', '{}');
     } catch (e) { console.warn(e); }
-    try { var pr = await API.getSettings(); if (pr && pr.settings && Object.keys(pr.settings).length) { S.settings = Object.assign(S.settings, pr.settings); if (pr.settings.home && S.follows[pr.settings.home]) ls('mf_home', pr.settings.home); else if (ls('mf_home') && S.follows[ls('mf_home')]) { S.settings.home = ls('mf_home'); API.saveSettings(S.settings).catch(function () {}); } } else await API.saveSettings(S.settings); } catch (e) {}
-    try { S.notifs = await API.notifications(); } catch (e) { S.notifs = []; }
-    try { S.myReqs = await API.myRequests(); } catch (e) { S.myReqs = []; }
+    try { var pr = await qSet; if (pr && pr.settings && Object.keys(pr.settings).length) { S.settings = Object.assign(S.settings, pr.settings); if (pr.settings.home && S.follows[pr.settings.home]) ls('mf_home', pr.settings.home); else if (ls('mf_home') && S.follows[ls('mf_home')]) { S.settings.home = ls('mf_home'); API.saveSettings(S.settings).catch(function () {}); } } else await API.saveSettings(S.settings); } catch (e) {}
+    try { S.notifs = await qNotif; } catch (e) { S.notifs = []; }
+    try { S.myReqs = await qReq; } catch (e) { S.myReqs = []; }
   }
   async function afterSignIn() {
     S.user = await API.getUser(); await A.refreshMine(); S.amid = S.my[0] && S.my[0].id; S.adata = null; await load(); A.render(); if (S.view === 'admin' && S.amid && A.reloadAdmin) A.reloadAdmin();
